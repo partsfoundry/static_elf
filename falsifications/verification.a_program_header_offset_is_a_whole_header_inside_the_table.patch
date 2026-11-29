@@ -1,0 +1,22 @@
+Falsifies `static_elf::verification::a_program_header_offset_is_a_whole_header_inside_the_table`.
+
+The defect: the bound compares where the header starts with the table's end, not where it ends.
+It reads as the natural check, an offset inside the table, and every index the parse produces
+passes it, because the parse bounded the whole table first. Only the header's last 56 bytes are
+unguarded.
+
+Expected to fail: the claim that a passing offset leaves room for a whole header, at an offset
+within 56 bytes of the table's end. The slice a caller takes there runs past the table.
+
+diff --git a/src/parse.rs b/src/parse.rs
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -277,7 +277,7 @@
+     table_end: usize,
+ ) -> Option<usize> {
+     let off = i.checked_mul(phentsize)?.checked_add(phoff)?;
+-    if off.checked_add(PHDR_SIZE_BYTES)? <= table_end {
++    if off <= table_end {
+         Some(off)
+     } else {
+         None
