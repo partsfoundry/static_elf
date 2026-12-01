@@ -299,6 +299,9 @@ impl<'a> Elf<'a> {
     /// so a malformed note anywhere refuses the lookup, and so does a second copy of the one asked
     /// for. Two readers of one file that took different copies would disagree about what the file
     /// says, so the ambiguity is refused rather than resolved.
+    ///
+    /// The parse does not check `PT_NOTE` segments, so a parsed file whose note segment runs past
+    /// its end gets [`NoteError::SegmentOutOfBounds`] here.
     pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, NoteError> {
         let bytes: &'a [u8] = self.bytes;
         let mut search = NoteSearch::new(owner, kind);

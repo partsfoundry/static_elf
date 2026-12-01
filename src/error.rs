@@ -50,7 +50,8 @@ pub enum Error {
     Not64Bit,
     /// Big-endian. `aarch64` can be, and the crate reads little-endian only.
     NotLittleEndian,
-    /// `e_version` is not 1.
+    /// `EI_VERSION`, byte 6 of `e_ident`, is not 1. The 32-bit `e_version` field at offset 20 is
+    /// not read.
     BadVersion,
     /// `e_machine` is not the machine asked for: a riscv binary handed to an `aarch64` loader, say,
     /// caught here rather than as an illegal-instruction fault when the program starts.
@@ -59,7 +60,8 @@ pub enum Error {
     NeedsRelocation,
     /// Not an executable at all (a relocatable object, a core dump).
     NotExecutable,
-    /// The program header table runs off the end of the file.
+    /// The program header table runs off the end of the file, its offset does not fit in a
+    /// `usize`, or `e_phentsize` is less than the 56 bytes of an ELF64 program header.
     ProgramHeadersOutOfBounds,
     /// A segment's file contents run off the end of the file. `p_offset + p_filesz` is hostile,
     /// and a loader that trusted it would map whatever follows the buffer into a process.
@@ -83,7 +85,7 @@ pub enum Error {
     EntryNotExecutable,
     /// `p_vaddr + p_memsz` overflows, caught so the entry check and page math cannot wrap.
     VirtualAddressOverflow,
-    /// More than `MAXIMUM_PHNUM` (64) program headers, the bound on the O(n^2) overlap check.
+    /// More than 64 program headers, the bound on the O(n^2) overlap check.
     TooManyProgramHeaders,
 }
 

@@ -18,4 +18,15 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: none
+Last run: 2026-12-01
+
+Result of that run, the first, on version 0.1.0 at `5eb09ec` before any tag: the stranger reached a
+passing build, the three bare-metal builds, 55 unit tests, the fixture test and 3 documentation
+tests, all 9 Kani proofs in about three minutes at `-j 3`, one falsification patch failing its
+harness, the minimum Rust version, and a program of its own run over 30 real and altered Executable and Linkable Format (ELF) files,
+without opening a source file. It found four false statements: the README said the parse refuses a
+file that names an interpreter, and it does not; `BadVersion` named `e_version` and checks
+`EI_VERSION`; the policy table left out `SegmentUnreachable`; and the README had each falsification
+record fail at its own assertion, and the one tried fails at an overflow check. The same pull
+request corrects all four and fills the gaps it found. Six questions about behavior stay open.
+The test passes. The full record is in [the run appendix](stranger-test-run-2026-12-01.md).

@@ -11,9 +11,11 @@ it maps a page, and it hands back the segments to map. It reads program headers 
 a `PT_NOTE` segment, over a whole image or one segment at a time. It is `no_std`, needs no
 allocator and has no dependencies.
 
-It does not relocate, link or run anything. The parse refuses a position-independent executable, a shared object and
-a file that names an interpreter. A reader that must accept every
-well-formed ELF file wants a general reader such as `object` or `goblin`.
+It does not relocate, link or run anything. The parse refuses a position-independent executable and
+a shared object. It does not read `PT_INTERP`, so an `ET_EXEC` that names an interpreter, such as
+one from `gcc -no-pie` without `-static`, passes; a loader that must refuse a dynamically linked
+program looks for a `PT_INTERP` segment itself. A reader that must accept every well-formed ELF
+file wants a general reader such as `object` or `goblin`.
 
 ## EXAMPLES
 
@@ -39,12 +41,15 @@ another one, and `Elf::parse_with` also names the page size the overlap check ro
 ### Finding a note
 
 `Elf::note(owner, kind)` returns the descriptor of the one note with that owner and type, or
-`None`. The parse refuses two copies of the same note, since a reader that took the first and another
+`None`. The lookup refuses two copies of the same note, since a reader that took the first and another
 that took the last would disagree about the file. Here is a lookup:
 
 ```rust,ignore
 let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
 ```
+
+The parse checks `PT_LOAD` segments only, so a `PT_NOTE` segment that runs past the end of the
+file passes it, and the lookup then refuses it as `NoteError::SegmentOutOfBounds`.
 
 A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table order, to
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
@@ -67,21 +72,35 @@ version 0.68.0, and another version may verify differently. `cargo kani` runs th
 kani --harness <name>` runs one.
 
 Each harness has a falsification record at `falsifications/<module path>.<harness>.patch`.
-Applying it with `patch -p1 < <file>` from the crate root makes that harness fail at its own
-assertion, which shows the proof checks something. `patch -R -p1 < <file>` takes it out again.
+Applying it from the crate root makes that harness fail, at its own assertion or at one of the
+checks Kani adds, such as arithmetic overflow, which shows the proof checks something. For one
+harness:
+
+```sh
+git apply falsifications/verification.check_segment_bounds_never_panics.patch
+cargo kani --harness verification::check_segment_bounds_never_panics --exact
+git checkout -- src
+```
+
+The run ends `Complete - 0 successfully verified harnesses, 1 failures, 1 total.` Outside a git
+checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` takes it out again.
 
 ## What it refuses, and why
 
 The parse refuses a malformed file: one that is too short or has the wrong magic, class, byte
-order, version or machine. It also refuses a file whose headers or segments run past its end. Five
-more refusals cover well-formed ELF. They are this loader's policy, with no setting to
-turn one off. The table lists them.
+order, version (`EI_VERSION` in `e_ident`) or machine. It also refuses a file whose program header
+table runs past its end or declares entries shorter than 56 bytes (`ProgramHeadersOutOfBounds`).
+It refuses a `PT_LOAD` whose file bytes run past the end (`SegmentOutOfBounds`), one whose
+`p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
+`p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
+policy, with no setting to turn one off.
 
 | refusal | why |
 |---|---|
 | `WritableAndExecutable` | A page that is writable and executable is how a buffer overflow becomes code execution. |
 | `SegmentsOverlap` | A loader that gives each segment its own permissions cannot give one page two. A linker script for this loader page-aligns every segment. |
 | `EntryNotExecutable` | An entry outside the file bytes of every executable segment cannot start, or starts on zeros. |
+| `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
 | `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
 
@@ -92,22 +111,46 @@ turn one off. The table lists them.
 The parse reads none of these fields. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
+- `e_version`, the 32-bit version field at offset 20. The version check reads `EI_VERSION` in
+  `e_ident`.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
   uses compressed instructions. A loader for one calling convention checks it itself.
 - `e_ehsize`. The parse reads the fixed ELF64 header size.
 - `p_align` of a `PT_LOAD`, and the congruence `p_vaddr mod p_align == p_offset mod p_align`. A
   loader that maps file pages directly, rather than copying them, must check the congruence
   itself.
-- `PT_TLS`, `PT_GNU_STACK` and every other segment type but `PT_LOAD` and `PT_NOTE`.
+- `PT_INTERP`, `PT_DYNAMIC`, `PT_TLS`, `PT_GNU_STACK` and every other segment type but `PT_LOAD`.
+  Only the note lookup reads `PT_NOTE` segments; the parse does not.
 - Section headers, of any kind.
 
-## Building and testing
+## Building, testing and proving
 
 `cargo build` and `cargo test` need no setup beyond a Rust toolchain at the minimum version below.
 `cargo test` runs the unit tests, which forge hostile files by hand, the documentation examples and
 a test that the seeds in `tests/fixtures/` still parse. The crate is `no_std`, so it builds for the
-bare-metal targets `aarch64-unknown-none-softfloat`, `riscv64imac-unknown-none-elf` and
-`x86_64-unknown-none` once `rustup target add` has installed each one.
+bare-metal targets:
+
+```sh
+rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target riscv64imac-unknown-none-elf
+cargo build --lib --target x86_64-unknown-none
+```
+
+`cargo kani` runs the nine harnesses after the install described under "What is proven". Eight
+finish in seconds; `note::verification::note_segments_from_a_head_never_panic` takes nearly three
+minutes alone, so the whole run takes about three minutes. Kani runs harnesses in parallel only with
+both flags, `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
+
+```text
+Complete - 9 successfully verified harnesses, 0 failures, 9 total.
+```
+
+Kani also warns `use of an unstable feature` and `Found the following unsupported constructs`
+(`caller_location` and one foreign function). Neither is a failure: the run fails only when the
+summary counts one.
+
+To check the minimum Rust version, run `rustup toolchain install 1.88` and `cargo +1.88 test`.
 
 ## BUGS
 
