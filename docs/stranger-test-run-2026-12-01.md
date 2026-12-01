@@ -33,9 +33,9 @@ rustdoc corrections it calls for, and changes no behavior.
 | Proofs | passed: `Complete - 9 successfully verified harnesses, 0 failures, 9 total.`, 181 seconds at `cargo kani -j 3 --output-format=terse`; `note::verification::note_segments_from_a_head_never_panic` took 162 of them |
 | A falsification patch | `check_segment_bounds_never_panics` failed its harness on `attempt to add with overflow`, a check Kani adds, not the harness's own assertion; reverted |
 | Minimum Rust version | 1.88 builds and passes the tests; 1.87 refuses with `requires rustc 1.88`. With `--ignore-rust-version`, 1.85, 1.86 and 1.87 build and pass every test |
-| Its own program | compiled and ran `Elf::parse`, `parse_for_machine`, `parse_with` and the note lookup over 17 ELF files it built (static glibc, static PIE, dynamic with and without PIE, `ld` and `lld` links for three machines, overlapping and 16 KiB-aligned layouts, a guard segment) and 13 it altered by hand (wrong version bytes, 64 and 65 headers, a short `e_phentsize`, a note segment past the end and others) |
+| Its own program | compiled and ran `Elf::parse`, `parse_for_machine`, `parse_with` and the note lookup over 17 Executable and Linkable Format (ELF) files it built (static glibc, static position-independent executable (PIE), dynamic with and without PIE, `ld` and `lld` links for three machines, overlapping and 16 KiB-aligned layouts, a guard segment) and 13 it altered by hand (wrong version bytes, 64 and 65 headers, a short `e_phentsize`, a note segment past the end and others) |
 | Files read beyond README and rustdoc | one falsification patch, read to find its harness's name |
-| Installed by the stranger | nothing: Kani 0.68.0 with CBMC 6.11.0 and the bare-metal targets were already present, so the run did not test the Kani install path |
+| Installed by the stranger | nothing: Kani 0.68.0 with its model checker, the C Bounded Model Checker (CBMC) 6.11.0, and the bare-metal targets were already present, so the run did not test the Kani install path |
 
 ## Verdict
 
