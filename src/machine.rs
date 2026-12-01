@@ -31,6 +31,10 @@ pub(crate) const EXPECTED_MACHINE: u16 = MACHINE_AARCH64;
 /// The machine [`Elf::parse`](crate::Elf::parse) accepts in this build: the `e_machine` of the
 /// architecture the crate was compiled for.
 ///
+/// A build for `riscv64` accepts [`MACHINE_RISCV64`], one for `x86_64` accepts
+/// [`MACHINE_X86_64`], and a build for any other architecture, `aarch64` among them, accepts
+/// [`MACHINE_AARCH64`].
+///
 /// A caller that forges a header to test what follows the machine check writes this, so the
 /// forgery reaches the property under test on every host. A caller that validates a program for
 /// another machine names it with one of the `MACHINE_` constants and
