@@ -69,7 +69,7 @@ Omissions, each filled:
    `NoteError::SegmentOutOfBounds` from `Elf::note`. The README and `Elf::note` now say so.
 7. `Error::TooManyProgramHeaders` named `MAXIMUM_PHNUM`, which is not public. It now says 64.
 8. No proof time, no word that one harness takes nearly three minutes, and no word that
-   `cargo kani -j N` is refused without `--output-format=terse`. Added, with the passing line and
+   Kani refuses `cargo kani -j N` without `--output-format=terse`. Added, with the passing line and
    the two warnings.
 9. No `rustup target add` line and no minimum-version check command. Added.
 10. `NATIVE_MACHINE` did not say what a build for an architecture other than the three accepts.
@@ -85,8 +85,8 @@ Left as they are:
 
 Open, for the maintainers, since each is a behavior or interface choice:
 
-12. Whether a dynamically linked `ET_EXEC` (one with `PT_INTERP`) should be refused, as the
-    README used to say, which would add a variant to `Error`, or accepted, as the code does and the
+12. Whether the parse should refuse a dynamically linked `ET_EXEC` (one with `PT_INTERP`), as the
+    README used to say, which would add a variant to `Error`, or accept it, as the code does and the
     documentation now says.
 13. Whether `BadVersion` should also check the 32-bit `e_version` field.
 14. Whether `SegmentUnreachable` is a policy refusal, as the table now places it, or a malformed

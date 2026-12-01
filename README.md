@@ -120,7 +120,7 @@ The parse reads none of these fields. For a loader that copies file bytes into f
   loader that maps file pages directly, rather than copying them, must check the congruence
   itself.
 - `PT_INTERP`, `PT_DYNAMIC`, `PT_TLS`, `PT_GNU_STACK` and every other segment type but `PT_LOAD`.
-  `PT_NOTE` segments are read only by the note lookup, not by the parse.
+  Only the note lookup reads `PT_NOTE` segments; the parse does not.
 - Section headers, of any kind.
 
 ## Building, testing and proving
@@ -150,7 +150,7 @@ Kani also warns `use of an unstable feature` and `Found the following unsupporte
 (`caller_location` and one foreign function). Neither is a failure: the run fails only when the
 summary counts one.
 
-The minimum Rust version is checked with `rustup toolchain install 1.88` and `cargo +1.88 test`.
+To check the minimum Rust version, run `rustup toolchain install 1.88` and `cargo +1.88 test`.
 
 ## BUGS
 
