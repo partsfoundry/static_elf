@@ -2,7 +2,7 @@
 
 The first run of this repository's stranger test, on version 0.1.0 before any tag. This page
 records what the stranger did and what it found. The same pull request makes the README and
-rustdoc corrections it calls for, and changes no behaviour.
+rustdoc corrections it calls for, and changes no behavior.
 
 ## How it was run
 
@@ -83,7 +83,7 @@ Left as they are:
   them, and the README assumes ELF vocabulary (`p_align`, `PT_TLS`). The stranger managed with
   both; repeating the lists in two places would let them drift.
 
-Open, for the maintainers, since each is a behaviour or interface choice:
+Open, for the maintainers, since each is a behavior or interface choice:
 
 12. Whether a dynamically linked `ET_EXEC` (one with `PT_INTERP`) should be refused, as the
     README used to say, which would add a variant to `Error`, or accepted, as the code does and the
