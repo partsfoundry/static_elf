@@ -28,5 +28,5 @@ without opening a source file. It found four false statements: the README said t
 file that names an interpreter, and it does not; `BadVersion` named `e_version` and checks
 `EI_VERSION`; the policy table left out `SegmentUnreachable`; and the falsification records were
 said to fail at their own assertion, and the one tried fails at an overflow check. The same pull
-request corrects all four and fills the gaps it found. Five questions about behaviour stay open.
+request corrects all four and fills the gaps it found. Six questions about behaviour stay open.
 The test passes. The full record is in [the run appendix](stranger-test-run-2026-12-01.md).
