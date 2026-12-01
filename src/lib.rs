@@ -1,8 +1,9 @@
 //! An ELF64 loader's front half: parse, validate, and hand back the segments to map.
 //!
-//! Pure logic that builds for the host: it parses static, little-endian `ET_EXEC` binaries for
-//! this build's own machine and refuses everything else (no dynamic linking, relocations,
-//! interpreter or position-independent executable).
+//! Pure logic that builds for the host: it parses little-endian `ET_EXEC` binaries for this
+//! build's own machine and refuses a position-independent executable, a shared object and anything
+//! that is not an executable. It does not read `PT_INTERP` or `PT_DYNAMIC`, so a loader that must
+//! refuse a dynamically linked program checks for those segments itself.
 //!
 //! The README says what it refuses and why, and what it does not check.
 
