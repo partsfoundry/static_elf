@@ -89,10 +89,10 @@ checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` take
 
 The parse refuses a malformed file: one that is too short or has the wrong magic, class, byte
 order, version (`EI_VERSION` in `e_ident`) or machine. It also refuses a file whose program header
-table runs past its end or declares entries shorter than 56 bytes (`ProgramHeadersOutOfBounds`), a
-`PT_LOAD` whose file bytes run past its end (`SegmentOutOfBounds`), one whose `p_memsz` is less
-than its `p_filesz` (`MemorySmallerThanFile`) and one whose `p_vaddr + p_memsz` overflows
-(`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
+table runs past its end or declares entries shorter than 56 bytes (`ProgramHeadersOutOfBounds`).
+It refuses a `PT_LOAD` whose file bytes run past the end (`SegmentOutOfBounds`), one whose
+`p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
+`p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
 policy, with no setting to turn one off.
 
 | refusal | why |
