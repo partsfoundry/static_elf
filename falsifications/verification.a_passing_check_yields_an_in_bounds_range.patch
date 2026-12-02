@@ -12,12 +12,12 @@ buffer the loader read.
 diff --git a/src/parse.rs b/src/parse.rs
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -309,7 +309,7 @@
+@@ -380,7 +380,7 @@
      let end = p_offset
          .checked_add(filesz)
-         .ok_or(Error::SegmentOutOfBounds)?;
+         .ok_or(SegmentCause::OffsetOverflow)?;
 -    if end > file_len {
 +    if p_offset > file_len {
-         return Err(Error::SegmentOutOfBounds);
+         return Err(SegmentCause::OutOfBounds);
      }
  

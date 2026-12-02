@@ -9,12 +9,12 @@ Expected to fail: an index out of bounds in `u32le`, reached from `find_in_segme
 diff --git a/src/note.rs b/src/note.rs
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -231,9 +231,6 @@
+@@ -234,9 +234,6 @@
      let mut found = None;
      let mut at = 0;
      while at < seg.len() {
 -        if seg.len() - at < NHDR_SIZE_BYTES {
--            return Err(NoteError::Truncated);
+-            return Err(Error::Truncated { offset: at });
 -        }
          let namesz = u32le(seg, at);
          let descsz = u32le(seg, at + 4);

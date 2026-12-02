@@ -1,0 +1,25 @@
+Falsifies `static_elf::verification::a_page_rounded_end_that_passes_is_exact`.
+
+The defect: `page_rounded_end` returns the segment's end without rounding it up to the page. The
+check in `validate` still reads as an overflow check, which is the trap: it catches an end past
+`u64::MAX` and none of the ends in the last page, whose rounding is what overflows.
+
+Expected to fail: the whole-pages claim, on a segment whose end is not a multiple of the page
+size. The parse would then accept a segment in the last page, and `page_range` would saturate its
+end to a value that is not page-aligned.
+
+diff --git a/src/parse.rs b/src/parse.rs
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -421,9 +421,8 @@
+ /// Loopless so the proofs reach it. A segment it passes has a page range whose end is exact on
+ /// that page size, never saturated.
+ pub(crate) fn page_rounded_end(vaddr: u64, memsz: u64, page_bytes: PageBytes) -> Option<u64> {
+-    vaddr
+-        .checked_add(memsz)?
+-        .checked_next_multiple_of(page_bytes.get())
++    let _ = page_bytes;
++    vaddr.checked_add(memsz)
+ }
+ 
+ pub(crate) fn u16le(b: &[u8], at: usize) -> u16 {

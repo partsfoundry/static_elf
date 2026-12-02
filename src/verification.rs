@@ -48,8 +48,8 @@ fn a_passing_check_has_no_virtual_address_overflow() {
 }
 
 /// Falsification: replayable `falsifications/verification.page_range_is_panic_free_and_ordered.patch`
-/// **`page_range` is panic-free and ordered for any segment and any page size.** `Segment` is
-/// `pub`, so its helper must be safe on its own, without `parse`'s guarantees. For every
+/// **`page_range` is panic-free and ordered for any segment and any page size.** A segment parsed
+/// on one page size may be asked about another, where `parse`'s guarantee does not hold. For every
 /// `virtual_address` and `memory_bytes`, including the near-`u64::MAX` values a hostile file
 /// names, and every page size a `PageBytes` can hold (each power of two from 1 to 2^63), the
 /// saturating arithmetic neither panics nor returns an inverted range.
@@ -60,6 +60,8 @@ fn page_range_is_panic_free_and_ordered() {
         physical_address: kani::any(),
         memory_bytes: kani::any(),
         flags: kani::any(),
+        offset: kani::any(),
+        alignment: kani::any(),
         data: &[],
     };
     let page_bytes = PageBytes::new(1 << (kani::any::<u8>() % 64)).unwrap();
@@ -80,5 +82,30 @@ fn a_program_header_offset_is_a_whole_header_inside_the_table() {
             off.checked_add(PHDR_SIZE_BYTES)
                 .is_some_and(|end| end <= table_end)
         );
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_page_rounded_end_that_passes_is_exact.patch`
+/// **A segment whose page-rounded end passes has an exact page range on that page size.** If
+/// `page_rounded_end` returns `Some(end)`, the rounding did not wrap: `end` is a whole number of
+/// pages, it holds the segment, and `page_range` on the same page size ends there rather than at a
+/// saturated `u64::MAX`. For every address, size and page size, so the check in `validate` is what
+/// keeps the overlap check off saturated ranges.
+#[kani::proof]
+fn a_page_rounded_end_that_passes_is_exact() {
+    let seg = Segment {
+        virtual_address: kani::any(),
+        physical_address: 0,
+        memory_bytes: kani::any(),
+        flags: 0,
+        offset: 0,
+        alignment: 0,
+        data: &[],
+    };
+    let page_bytes = PageBytes::new(1 << (kani::any::<u8>() % 64)).unwrap();
+    if let Some(end) = page_rounded_end(seg.virtual_address, seg.memory_bytes, page_bytes) {
+        assert!(end % page_bytes.get() == 0);
+        assert!(end - seg.virtual_address >= seg.memory_bytes);
+        assert!(seg.page_range(page_bytes).1 == end);
     }
 }

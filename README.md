@@ -29,8 +29,8 @@ use static_elf::{Elf, PageBytes};
 let elf = Elf::parse(&bytes)?; // every check has run
 for segment in elf.segments() {
     let (first, end) = segment.page_range(PageBytes::FOUR_KIBIBYTES);
-    // Map [first, end) with the segment's permissions, copy `segment.data` to
-    // `segment.virtual_address` and zero the rest of `segment.memory_bytes`.
+    // Map [first, end) with the segment's permissions, copy `segment.data()` to
+    // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
 }
 // Start the program at `elf.entry()`.
 ```
@@ -49,7 +49,7 @@ let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
 ```
 
 The parse checks `PT_LOAD` segments only, so a `PT_NOTE` segment that runs past the end of the
-file passes it, and the lookup then refuses it as `NoteError::SegmentOutOfBounds`.
+file passes it, and the lookup then refuses it as `Error::SegmentOutOfBounds`.
 
 A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table order, to
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
@@ -107,7 +107,7 @@ policy, with no setting to turn one off.
 | `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
 
-`Error` and `NoteError` print as a sentence and implement `core::error::Error`.
+`Error` prints as a sentence and implements `core::error::Error`.
 
 ## What it does not check
 
