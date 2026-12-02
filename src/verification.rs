@@ -65,8 +65,8 @@ fn page_range_is_panic_free_and_ordered() {
         data: &[],
     };
     let page_bytes = PageBytes::new(1 << (kani::any::<u8>() % 64)).unwrap();
-    let (start, end) = seg.page_range(page_bytes);
-    assert!(start <= end);
+    let range = seg.page_range(page_bytes);
+    assert!(range.start <= range.end);
 }
 
 /// Falsification: replayable `falsifications/verification.a_program_header_offset_is_a_whole_header_inside_the_table.patch`
@@ -106,6 +106,6 @@ fn a_page_rounded_end_that_passes_is_exact() {
     if let Some(end) = page_rounded_end(seg.virtual_address, seg.memory_bytes, page_bytes) {
         assert!(end % page_bytes.get() == 0);
         assert!(end - seg.virtual_address >= seg.memory_bytes);
-        assert!(seg.page_range(page_bytes).1 == end);
+        assert!(seg.page_range(page_bytes).end == end);
     }
 }

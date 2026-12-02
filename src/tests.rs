@@ -101,10 +101,10 @@ fn a_segment_ending_on_the_last_page_boundary_parses() {
     let seg = elf.segments().nth(1).unwrap();
     assert_eq!(
         seg.page_range(PageBytes::FOUR_KIBIBYTES),
-        (last_page - 0x1000, last_page)
+        last_page - 0x1000..last_page
     );
     let huge = PageBytes::new(1 << 63).unwrap();
-    assert_eq!(seg.page_range(huge), (1 << 63, u64::MAX));
+    assert_eq!(seg.page_range(huge), 1 << 63..u64::MAX);
     assert_eq!(
         Elf::parse_with(&bytes, NATIVE_MACHINE, huge).err(),
         Some(Error::PageRoundedEndOverflow {
@@ -574,7 +574,7 @@ fn a_nonsense_physical_address_is_not_a_parse_error() {
     // And `page_range` is the *virtual* range, which is the other half of the same trap.
     assert_eq!(
         segs[0].page_range(PageBytes::FOUR_KIBIBYTES),
-        (0x40_0000, 0x40_1000)
+        0x40_0000..0x40_1000
     );
 }
 
@@ -592,7 +592,7 @@ fn page_range_covers_the_whole_segment() {
     // 0x400800..0x401100 spans two pages: 0x400000 and 0x401000.
     assert_eq!(
         seg.page_range(PageBytes::FOUR_KIBIBYTES),
-        (0x40_0000, 0x40_2000)
+        0x40_0000..0x40_2000
     );
 }
 
@@ -610,7 +610,7 @@ fn page_range_rounds_to_the_page_size_given() {
         data: &[],
     };
     let sixteen = PageBytes::new(0x4000).unwrap();
-    assert_eq!(seg.page_range(sixteen), (0x40_0000, 0x40_4000));
+    assert_eq!(seg.page_range(sixteen), 0x40_0000..0x40_4000);
     assert_eq!(PageBytes::FOUR_KIBIBYTES.get(), 4096);
     assert_eq!(PageBytes::new(1 << 63).map(PageBytes::get), Some(1 << 63));
     assert_eq!(PageBytes::new(0x3000), None);

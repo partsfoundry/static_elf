@@ -18,6 +18,6 @@ diff --git a/src/segment.rs b/src/segment.rs
              .div_ceil(page_bytes)
 -            .saturating_mul(page_bytes);
 +            * page_bytes;
-         (start, end)
+         start..end
      }
  }

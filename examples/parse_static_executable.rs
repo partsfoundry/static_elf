@@ -29,9 +29,11 @@ fn main() {
 
     println!("entry {:#x}", elf.entry());
     for segment in elf.segments() {
-        let (first, end) = segment.page_range(PageBytes::FOUR_KIBIBYTES);
+        let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
         println!(
-            "map {first:#x}..{end:#x} {}{}{} from {} file bytes, {} bytes in memory",
+            "map {:#x}..{:#x} {}{}{} from {} file bytes, {} bytes in memory",
+            pages.start,
+            pages.end,
             if segment.is_readable() { 'r' } else { '-' },
             if segment.is_writable() { 'w' } else { '-' },
             if segment.is_executable() { 'x' } else { '-' },

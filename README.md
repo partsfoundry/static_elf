@@ -28,8 +28,8 @@ use static_elf::{Elf, PageBytes};
 
 let elf = Elf::parse(&bytes)?; // every check has run
 for segment in elf.segments() {
-    let (first, end) = segment.page_range(PageBytes::FOUR_KIBIBYTES);
-    // Map [first, end) with the segment's permissions, copy `segment.data()` to
+    let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
+    // Map `pages` with the segment's permissions, copy `segment.data()` to
     // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
 }
 // Start the program at `elf.entry()`.
