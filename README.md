@@ -29,8 +29,8 @@ use static_elf::{Elf, PageBytes};
 let elf = Elf::parse(&bytes)?; // every check has run
 for segment in elf.segments() {
     let (first, end) = segment.page_range(PageBytes::FOUR_KIBIBYTES);
-    // Map [first, end) with the segment's permissions, copy `segment.data` to
-    // `segment.virtual_address` and zero the rest of `segment.memory_bytes`.
+    // Map [first, end) with the segment's permissions, copy `segment.data()` to
+    // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
 }
 // Start the program at `elf.entry()`.
 ```
@@ -49,7 +49,7 @@ let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
 ```
 
 The parse checks `PT_LOAD` segments only, so a `PT_NOTE` segment that runs past the end of the
-file passes it, and the lookup then refuses it as `NoteError::SegmentOutOfBounds`.
+file passes it, and the lookup then refuses it as `Error::SegmentOutOfBounds`.
 
 A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table order, to
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
@@ -67,9 +67,12 @@ and `Segment::page_range` panic-free and ordered for every power-of-two page siz
 byte string is past bounded model checking. The tests cover the specific hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
-kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker. CI uses
-version 0.68.0, and another version may verify differently. `cargo kani` runs them all, and `cargo
-kani --harness <name>` runs one.
+kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its
+own pinned nightly toolchain, so it needs network access and does not touch your `rustup` toolchains. CI uses
+version 0.68.0, and another version may verify differently. `cargo kani` runs them all. To run one,
+give its module path: the name needs the `verification::` prefix, as in `cargo kani --harness
+verification::check_segment_bounds_never_panics --exact`. The note harnesses carry the longer
+prefix `note::verification::`.
 
 Each harness has a falsification record at `falsifications/<module path>.<harness>.patch`.
 Applying it from the crate root makes that harness fail, at its own assertion or at one of the
@@ -104,7 +107,7 @@ policy, with no setting to turn one off.
 | `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
 
-`Error` and `NoteError` print as a sentence and implement `core::error::Error`.
+`Error` prints as a sentence and implements `core::error::Error`.
 
 ## What it does not check
 
@@ -138,8 +141,8 @@ cargo build --lib --target x86_64-unknown-none
 ```
 
 `cargo kani` runs the nine harnesses after the install described under "What is proven". Eight
-finish in seconds; `note::verification::note_segments_from_a_head_never_panic` takes nearly three
-minutes alone, so the whole run takes about three minutes. Kani runs harnesses in parallel only with
+finish in seconds; `note::verification::note_segments_from_a_head_never_panic` took 4 minutes
+28 seconds in one run, so the whole run takes a few minutes. Kani runs harnesses in parallel only with
 both flags, `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
@@ -150,7 +153,8 @@ Kani also warns `use of an unstable feature` and `Found the following unsupporte
 (`caller_location` and one foreign function). Neither is a failure: the run fails only when the
 summary counts one.
 
-To check the minimum Rust version, run `rustup toolchain install 1.88` and `cargo +1.88 test`.
+To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1.88"`, run
+`rustup toolchain install 1.88`, then `cargo +1.88 build` and `cargo +1.88 test`.
 
 ## BUGS
 
