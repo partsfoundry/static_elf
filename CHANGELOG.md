@@ -10,8 +10,9 @@ sentence beside it.
   the end is plainly exclusive and the range works with `contains` and the standard library's
   other range methods.
 - The parse refuses a dynamically linked program, one with a `PT_INTERP` or `PT_DYNAMIC` program
-  header (`NeedsInterpreter`, `NeedsDynamicLinking`), and a `PT_LOAD` whose `p_memsz` is 0
-  (`EmptySegment`), as OpenBSD's program loader does. A loader no longer looks for those headers itself.
+  header (`NeedsInterpreter`, `NeedsDynamicLinking`), so a loader no longer looks for those headers
+  itself. It also refuses a `PT_LOAD` whose `p_memsz` is 0 (`EmptySegment`), as OpenBSD's program
+  loader does.
 
 ## BUGS
 

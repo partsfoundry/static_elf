@@ -70,8 +70,9 @@ pub enum Error {
     /// A `PT_INTERP` program header: the file names a program interpreter, the dynamic linker that
     /// must run before it, so it is a dynamically linked program. An `ET_EXEC` from a C compiler
     /// asked for a non-position-independent executable but not a static one is the usual case.
-    /// OpenBSD's `sys/kern/exec_elf.c` reads `PT_INTERP` in the same first pass over the program
-    /// headers, before it maps anything.
+    /// OpenBSD's `sys/kern/exec_elf.c` finds `PT_INTERP` in its first pass over the program
+    /// headers, before it maps anything, to run that interpreter; this crate refuses the file at
+    /// the same point.
     #[non_exhaustive]
     NeedsInterpreter {
         /// The program header that names the interpreter, counted from 0.
@@ -135,8 +136,7 @@ pub enum Error {
         /// Where that program header starts in the file.
         offset: usize,
     },
-    /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no bytes, which maps nothing and has no page
-    /// range. OpenBSD's `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger
+    /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no bytes, which maps nothing. OpenBSD's `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger
     /// than `p_memsz`.
     #[non_exhaustive]
     EmptySegment {

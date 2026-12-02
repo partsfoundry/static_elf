@@ -385,8 +385,8 @@ pub(crate) fn program_header_offset(
 ///
 /// Returns the exclusive end offset of the segment's file data, so `[p_offset, end)` lies within a
 /// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `EmptySegment`,
-/// `SegmentOffsetOverflow`, `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order. Loopless so the proofs reach
-/// it, which the whole parse is not.
+/// `SegmentOffsetOverflow`, `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order.
+/// Loopless so the proofs reach it, which the whole parse is not.
 pub(crate) fn check_segment_bounds(
     file_len: usize,
     p_offset: usize,

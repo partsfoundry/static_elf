@@ -59,9 +59,11 @@ Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 b
 
 ## What is proven
 
-Nine Kani harnesses. Five in `src/verification.rs` prove the per-segment bounds check panic-free,
-in bounds and free of address overflow, a program-header offset a whole header inside the table,
-and `Segment::page_range` panic-free and ordered for every power-of-two page size. Four in
+Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment bounds check panic-free,
+in bounds, free of address overflow and refusing a segment of no memory. They prove a
+program-header offset a whole header inside the table, and a page-rounded end that passes exact.
+They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
+`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
 `src/note.rs` prove the note reader panic-free and in bounds. Totality of `Elf::parse` over every
 byte string is past bounded model checking. The tests cover the specific hostile files by example.
 
@@ -142,13 +144,13 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-`cargo kani` runs the nine harnesses after the install described under "What is proven". Eight
+`cargo kani` runs the twelve harnesses after the install described under "What is proven". Eleven
 finish in seconds; `note::verification::note_segments_from_a_head_never_panic` took 4 minutes
 28 seconds in one run, so the whole run takes a few minutes. Kani runs harnesses in parallel only with
 both flags, `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 9 successfully verified harnesses, 0 failures, 9 total.
+Complete - 12 successfully verified harnesses, 0 failures, 12 total.
 ```
 
 Kani also warns `use of an unstable feature` and `Found the following unsupported constructs`
