@@ -25,7 +25,7 @@ passing build, the three bare-metal builds, 55 unit tests, the fixture test and 
 tests, all 9 Kani proofs in about three minutes at `-j 3`, one falsification patch failing its
 harness, the minimum Rust version, and a program of its own run over 30 real and altered Executable and Linkable Format (ELF) files,
 without opening a source file. It found four false statements: the README said the parse refuses a
-file that names an interpreter, and it does not; `BadVersion` named `e_version` and checks
+file that names an interpreter, and at that commit it did not; `BadVersion` named `e_version` and checks
 `EI_VERSION`; the policy table left out `SegmentUnreachable`; and the README had each falsification
 record fail at its own assertion, and the one tried fails at an overflow check. The same pull
 request corrects all four and fills the gaps it found. Six questions about behavior stay open.

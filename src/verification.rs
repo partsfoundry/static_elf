@@ -109,3 +109,33 @@ fn a_page_rounded_end_that_passes_is_exact() {
         assert!(seg.page_range(page_bytes).end == end);
     }
 }
+
+/// Falsification: replayable `falsifications/verification.a_passing_check_has_memory.patch`
+/// **A passing check names a segment of some memory.** If `check_segment_bounds` returns `Ok`,
+/// then `memsz` is not 0, so no `PT_LOAD` that `parse` passes is empty, and every one has a page
+/// range of at least one page. For every file length and field values.
+#[kani::proof]
+fn a_passing_check_has_memory() {
+    let memsz: u64 = kani::any();
+    if check_segment_bounds(kani::any(), kani::any(), kani::any(), kani::any(), memsz).is_ok() {
+        assert!(memsz != 0);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.only_interpreter_and_dynamic_headers_are_refused.patch`
+/// **Exactly two program header types ask for dynamic linking.** `dynamic_linking_refusal`
+/// refuses a `PT_INTERP` as `NeedsInterpreter` and a `PT_DYNAMIC` as `NeedsDynamicLinking`, each
+/// naming the header it was given, and passes every other type. For every `p_type`, index and
+/// offset.
+#[kani::proof]
+fn only_interpreter_and_dynamic_headers_are_refused() {
+    let p_type: u32 = kani::any();
+    let index: usize = kani::any();
+    let offset: usize = kani::any();
+    let refusal = dynamic_linking_refusal(p_type, index, offset);
+    match p_type {
+        PT_INTERP => assert!(refusal == Some(Error::NeedsInterpreter { index, offset })),
+        PT_DYNAMIC => assert!(refusal == Some(Error::NeedsDynamicLinking { index, offset })),
+        _ => assert!(refusal.is_none()),
+    }
+}

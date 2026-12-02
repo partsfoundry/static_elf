@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification::a_passing_check_has_memory`.
+
+The defect: the empty-segment check refuses a zero `p_memsz` only when the segment also has file
+bytes. That reads as the careful version, since a header of no bytes at all looks harmless, but
+the check above it already refuses file bytes with less memory, so this one now refuses nothing.
+
+Expected to fail: the harness's `assert!(memsz != 0)`, on a header with `p_filesz` and
+`p_memsz` both 0, which the parse would then pass as a segment of no memory.
+
+diff --git a/src/parse.rs b/src/parse.rs
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -402,7 +402,7 @@ pub(crate) fn check_segment_bounds(
+ 
+     // A segment of no memory maps nothing. After the check above, `filesz` is 0 here too, so the
+     // one refusal covers the header OpenBSD refuses.
+-    if memsz == 0 {
++    if memsz == 0 && filesz != 0 {
+         return Err(SegmentCause::Empty);
+     }
+ 

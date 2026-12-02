@@ -656,6 +656,8 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::WrongMachine { machine: 2 },
         Error::NeedsRelocation,
         Error::NotExecutable,
+        Error::NeedsInterpreter { index, offset },
+        Error::NeedsDynamicLinking { index, offset },
         Error::ProgramHeaderEntryTooSmall { entry_bytes: 8 },
         Error::ProgramHeadersOffsetOverflow,
         Error::ProgramHeadersOutOfBounds { needed_bytes: 120 },
@@ -663,6 +665,7 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::SegmentOutOfBounds { index, offset },
         Error::SegmentOffsetOverflow { index, offset },
         Error::MemorySmallerThanFile { index, offset },
+        Error::EmptySegment { index, offset },
         Error::WritableAndExecutable { index, offset },
         Error::SegmentUnreachable { index, offset },
         Error::SegmentsOverlap {
@@ -682,4 +685,158 @@ fn every_refusal_prints_a_distinct_sentence() {
         assert!(!text.is_empty());
         assert!(seen.insert(text));
     }
+}
+
+/// `PT_INTERP` and `PT_DYNAMIC` as the ELF specification numbers them, written out here rather than
+/// read from the crate, so a test fails if the crate's own constants are wrong.
+const INTERPRETER_TYPE: u32 = 3;
+const DYNAMIC_TYPE: u32 = 2;
+
+/// **A file that names a program interpreter is refused.** An `ET_EXEC` with a `PT_INTERP` is a
+/// dynamically linked program, and the refusal names the `PT_INTERP` header, wherever it sits.
+#[test]
+fn a_program_interpreter_is_refused() {
+    let interpreter_first = Builder::new()
+        .other_header(INTERPRETER_TYPE, b"/lib/ld.so\0")
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .build();
+    assert_eq!(
+        Elf::parse(&interpreter_first).err(),
+        Some(Error::NeedsInterpreter {
+            index: 0,
+            offset: 64
+        })
+    );
+
+    let interpreter_last = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(INTERPRETER_TYPE, b"/lib/ld.so\0")
+        .build();
+    assert_eq!(
+        Elf::parse(&interpreter_last).err(),
+        Some(Error::NeedsInterpreter {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES
+        })
+    );
+}
+
+/// **A file that carries dynamic linking information is refused**, with its own variant, even
+/// with no interpreter named.
+#[test]
+fn dynamic_linking_information_is_refused() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(DYNAMIC_TYPE, &[0; 16])
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::NeedsDynamicLinking {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES
+        })
+    );
+}
+
+/// The refusal comes from the program header's type alone: a `PT_INTERP` is refused before a
+/// later bad `PT_LOAD` is reached, and a bad `PT_LOAD` before a later `PT_DYNAMIC`, in table order.
+#[test]
+fn dynamic_linking_is_refused_in_table_order() {
+    let interpreter_then_bad_segment = Builder::new()
+        .other_header(INTERPRETER_TYPE, b"/lib/ld.so\0")
+        .seg(READABLE | WRITABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .build();
+    assert!(matches!(
+        Elf::parse(&interpreter_then_bad_segment),
+        Err(Error::NeedsInterpreter { index: 0, .. })
+    ));
+
+    let bad_segment_then_dynamic = Builder::new()
+        .seg(READABLE | WRITABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(DYNAMIC_TYPE, &[0; 16])
+        .build();
+    assert!(matches!(
+        Elf::parse(&bad_segment_then_dynamic),
+        Err(Error::WritableAndExecutable { index: 0, .. })
+    ));
+}
+
+/// Only those two types are refused. `PT_NULL`, `PT_PHDR`, `PT_TLS` and the stack header a
+/// static program carries all pass, and `segments` still yields the `PT_LOAD` alone.
+#[test]
+fn other_program_header_types_still_pass() {
+    const PT_NULL: u32 = 0;
+    const PT_PHDR: u32 = 6;
+    const PT_TLS: u32 = 7;
+    const PT_GNU_STACK: u32 = 0x6474_e551;
+    let bytes = Builder::new()
+        .other_header(PT_NULL, &[])
+        .other_header(PT_PHDR, &[])
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(PT_TLS, &[0; 8])
+        .other_header(PT_GNU_STACK, &[])
+        .build();
+    let elf = Elf::parse(&bytes).expect("only PT_INTERP and PT_DYNAMIC are refused");
+    assert_eq!(elf.segments().count(), 1);
+}
+
+/// **A `PT_LOAD` of no memory is refused.** Both sizes 0 is the header OpenBSD refuses; a segment
+/// with no file bytes but some memory, a `.bss` alone, still passes.
+#[test]
+fn a_segment_of_no_memory_is_refused() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE, 0x41_0000, &[], 0)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::EmptySegment {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES
+        })
+    );
+
+    let bss_alone = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE | WRITABLE, 0x41_0000, &[], 1)
+        .build();
+    let elf = Elf::parse(&bss_alone).expect("a segment of one byte of memory passes");
+    assert_eq!(elf.segments().count(), 2);
+}
+
+/// A header with file bytes and no memory is the larger of the two faults OpenBSD names in one
+/// test, and keeps its older, more precise variant.
+#[test]
+fn file_bytes_with_no_memory_stay_memory_smaller_than_file() {
+    assert_eq!(
+        check_segment_bounds(4096, 0, 8, 0x41_0000, 0),
+        Err(SegmentCause::MemorySmallerThanFile)
+    );
+    assert_eq!(
+        check_segment_bounds(4096, 0, 0, 0x41_0000, 0),
+        Err(SegmentCause::Empty)
+    );
+    assert_eq!(check_segment_bounds(4096, 0, 0, 0x41_0000, 1), Ok(0));
+    // Empty before out of bounds: a header of no memory whose offset is past the file is empty.
+    assert_eq!(
+        check_segment_bounds(16, 4096, 0, 0x41_0000, 0),
+        Err(SegmentCause::Empty)
+    );
+}
+
+/// The refusal's `offset` is the header's place in the file whatever the entry size: a table whose
+/// `e_phentsize` is larger than 56 bytes puts the second header at `64 + e_phentsize`.
+#[test]
+fn a_refusal_counts_offsets_in_the_files_own_entry_size() {
+    let mut builder = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(INTERPRETER_TYPE, b"/lib/ld.so\0");
+    builder.header_padding = 8;
+    assert_eq!(
+        Elf::parse(&builder.build()).err(),
+        Some(Error::NeedsInterpreter {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES + 8
+        })
+    );
 }

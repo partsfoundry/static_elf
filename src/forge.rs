@@ -38,6 +38,8 @@ pub(crate) struct Builder {
     pub(crate) lie_about_filesz: Option<u64>,
     /// Written as every segment's `p_offset` in place of where its bytes are.
     pub(crate) lie_about_offset: Option<u64>,
+    /// Zero bytes after each 56-byte program header, so `e_phentsize` is `56 + header_padding`.
+    pub(crate) header_padding: usize,
 }
 
 impl Builder {
@@ -55,6 +57,7 @@ impl Builder {
             headers: vec![],
             lie_about_filesz: None,
             lie_about_offset: None,
+            header_padding: 0,
         }
     }
 
@@ -100,11 +103,27 @@ impl Builder {
         self
     }
 
+    /// A readable program header of type `kind` holding `bytes`, with no address: a `PT_INTERP`
+    /// holding an interpreter's path, a `PT_DYNAMIC`, or a type the parse passes over.
+    pub(crate) fn other_header(mut self, kind: u32, bytes: &[u8]) -> Self {
+        self.headers.push(Header {
+            kind,
+            flags: READABLE,
+            virtual_address: 0,
+            physical_address: 0,
+            bytes: bytes.to_vec(),
+            memory_bytes: bytes.len() as u64,
+            alignment: 1,
+        });
+        self
+    }
+
     /// The image's bytes.
     pub(crate) fn build(self) -> Vec<u8> {
         let phnum = self.headers.len();
         let phoff = EHDR_SIZE_BYTES;
-        let mut body_off = EHDR_SIZE_BYTES + phnum * PHDR_SIZE_BYTES;
+        let entry_bytes = PHDR_SIZE_BYTES + self.header_padding;
+        let mut body_off = EHDR_SIZE_BYTES + phnum * entry_bytes;
 
         let mut ehdr = vec![0u8; EHDR_SIZE_BYTES];
         ehdr[0..4].copy_from_slice(&self.magic);
@@ -115,13 +134,13 @@ impl Builder {
         ehdr[18..20].copy_from_slice(&self.e_machine.to_le_bytes());
         ehdr[24..32].copy_from_slice(&self.entry.to_le_bytes());
         ehdr[32..40].copy_from_slice(&(phoff as u64).to_le_bytes());
-        ehdr[54..56].copy_from_slice(&(PHDR_SIZE_BYTES as u16).to_le_bytes());
+        ehdr[54..56].copy_from_slice(&(entry_bytes as u16).to_le_bytes());
         ehdr[56..58].copy_from_slice(&(phnum as u16).to_le_bytes());
 
         let mut phdrs = vec![];
         let mut body = vec![];
         for header in &self.headers {
-            let mut ph = vec![0u8; PHDR_SIZE_BYTES];
+            let mut ph = vec![0u8; entry_bytes];
             ph[0..4].copy_from_slice(&header.kind.to_le_bytes());
             ph[4..8].copy_from_slice(&header.flags.to_le_bytes());
             let off = self.lie_about_offset.unwrap_or(body_off as u64);

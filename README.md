@@ -11,11 +11,10 @@ it maps a page, and it hands back the segments to map. It reads program headers 
 a `PT_NOTE` segment, over a whole image or one segment at a time. It is `no_std`, needs no
 allocator and has no dependencies.
 
-It does not relocate, link or run anything. The parse refuses a position-independent executable and
-a shared object. It does not read `PT_INTERP`, so an `ET_EXEC` that names an interpreter, such as
-one from `gcc -no-pie` without `-static`, passes; a loader that must refuse a dynamically linked
-program looks for a `PT_INTERP` segment itself. A reader that must accept every well-formed ELF
-file wants a general reader such as `object` or `goblin`.
+It does not relocate, link or run anything. The parse refuses a position-independent executable, a
+shared object and a dynamically linked program: an `ET_EXEC` with a `PT_INTERP` or `PT_DYNAMIC`
+program header, such as one from `gcc -no-pie` without `-static`. A reader that must accept every
+well-formed ELF file wants a general reader such as `object` or `goblin`.
 
 ## EXAMPLES
 
@@ -60,9 +59,11 @@ Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 b
 
 ## What is proven
 
-Nine Kani harnesses. Five in `src/verification.rs` prove the per-segment bounds check panic-free,
-in bounds and free of address overflow, a program-header offset a whole header inside the table,
-and `Segment::page_range` panic-free and ordered for every power-of-two page size. Four in
+Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment bounds check panic-free,
+in bounds, free of address overflow and refusing a segment of no memory. They prove a
+program-header offset a whole header inside the table, and a page-rounded end that passes exact.
+They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
+`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
 `src/note.rs` prove the note reader panic-free and in bounds. Totality of `Elf::parse` over every
 byte string is past bounded model checking. The tests cover the specific hostile files by example.
 
@@ -106,6 +107,8 @@ policy, with no setting to turn one off.
 | `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
 | `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
+| `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` or `PT_DYNAMIC` program header marks a dynamically linked program, which needs a dynamic linker to run. |
+| `EmptySegment` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 
 `Error` prints as a sentence and implements `core::error::Error`.
 
@@ -122,8 +125,9 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 - `p_align` of a `PT_LOAD`, and the congruence `p_vaddr mod p_align == p_offset mod p_align`. A
   loader that maps file pages directly, rather than copying them, must check the congruence
   itself.
-- `PT_INTERP`, `PT_DYNAMIC`, `PT_TLS`, `PT_GNU_STACK` and every other segment type but `PT_LOAD`.
-  Only the note lookup reads `PT_NOTE` segments; the parse does not.
+- The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
+  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Only the note lookup
+  reads `PT_NOTE` segments; the parse does not.
 - Section headers, of any kind.
 
 ## Building, testing and proving
@@ -140,13 +144,13 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-`cargo kani` runs the nine harnesses after the install described under "What is proven". Eight
+`cargo kani` runs the twelve harnesses after the install described under "What is proven". Eleven
 finish in seconds; `note::verification::note_segments_from_a_head_never_panic` took 4 minutes
 28 seconds in one run, so the whole run takes a few minutes. Kani runs harnesses in parallel only with
 both flags, `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 9 successfully verified harnesses, 0 failures, 9 total.
+Complete - 12 successfully verified harnesses, 0 failures, 12 total.
 ```
 
 Kani also warns `use of an unstable feature` and `Found the following unsupported constructs`
