@@ -53,8 +53,8 @@ fuzz_target!(|data: &[u8]| {
         // fuzzing only the one we ship would prove the less interesting half.
         // The parse refused an end that rounds past `u64::MAX` on its own page size, 4 KiB here,
         // so that range ends on a page boundary rather than a saturated one.
-        let (first, end) = seg.page_range(PageBytes::FOUR_KIBIBYTES);
-        assert!(first <= end && end % PageBytes::FOUR_KIBIBYTES.get() == 0);
+        let pages = seg.page_range(PageBytes::FOUR_KIBIBYTES);
+        assert!(pages.start <= pages.end && pages.end % PageBytes::FOUR_KIBIBYTES.get() == 0);
         let _ = seg.page_range(SIXTEEN_KIBIBYTES);
         // The tail the loader must zero: `memsz` beyond `data.len()` is `.bss`. Recomputed here
         // because a segment whose `memsz` is under its `filesz` would make this wrap, and the check

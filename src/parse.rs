@@ -63,7 +63,7 @@ pub(crate) const MAXIMUM_PHNUM: usize = 64;
 /// assert_eq!(elf.entry(), 0x40_0000);
 /// let seg = elf.segments().next().unwrap();
 /// assert!(seg.is_readable() && seg.is_executable() && !seg.is_writable());
-/// assert_eq!(seg.page_range(PageBytes::FOUR_KIBIBYTES), (0x40_0000, 0x40_1000));
+/// assert_eq!(seg.page_range(PageBytes::FOUR_KIBIBYTES), 0x40_0000..0x40_1000);
 ///
 /// // Equal here; a program loader maps at the virtual one, a boot loader places at the other.
 /// assert_eq!(seg.physical_address(), seg.virtual_address());
@@ -214,9 +214,9 @@ impl<'a> Elf<'a> {
             // No two segments may claim the same page. See `Error::SegmentsOverlap`.
             for j in 0..i {
                 if let Some(other) = self.segment_at(j)? {
-                    let (a0, a1) = seg.page_range(page_bytes);
-                    let (b0, b1) = other.page_range(page_bytes);
-                    if a0 < b1 && b0 < a1 {
+                    let ours = seg.page_range(page_bytes);
+                    let theirs = other.page_range(page_bytes);
+                    if ours.start < theirs.end && theirs.start < ours.end {
                         return Err(Error::SegmentsOverlap {
                             index: i,
                             offset,

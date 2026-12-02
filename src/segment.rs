@@ -100,12 +100,14 @@ impl<'a> Segment<'a> {
         self.flags & EXECUTABLE != 0
     }
 
-    /// The page-aligned range this segment touches: `[start, end)`, in pages of `page_bytes`.
+    /// The page-aligned range of virtual addresses this segment touches, in pages of
+    /// `page_bytes`: `start` is the first page's address and `end` the address just past the last
+    /// page, so the range is empty only for a segment of no bytes on a page boundary.
     ///
     /// The parse refused a segment whose end, rounded up to the page size it was given, overflows,
     /// so on that page size the end is exact. On a larger page size an end past `u64::MAX`
     /// saturates there, so the range is never inverted.
-    pub fn page_range(&self, page_bytes: PageBytes) -> (u64, u64) {
+    pub fn page_range(&self, page_bytes: PageBytes) -> core::ops::Range<u64> {
         let page_bytes = page_bytes.get();
         let start = self.virtual_address & !(page_bytes - 1);
         // Saturating: a segment parsed on one page size may be asked about a larger one, where its
@@ -115,7 +117,7 @@ impl<'a> Segment<'a> {
             .saturating_add(self.memory_bytes)
             .div_ceil(page_bytes)
             .saturating_mul(page_bytes);
-        (start, end)
+        start..end
     }
 }
 

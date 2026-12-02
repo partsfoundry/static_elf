@@ -6,6 +6,9 @@ sentence beside it.
 ## Unreleased
 
 - First version.
+- `Segment::page_range` answers a `core::ops::Range<u64>` rather than a `(u64, u64)` pair, so
+  the end is plainly exclusive and the range works with `contains` and the standard library's
+  other range methods.
 
 ## BUGS
 
