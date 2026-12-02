@@ -100,6 +100,21 @@ impl Builder {
         self
     }
 
+    /// A readable program header of type `kind` holding `bytes`, with no address: a `PT_INTERP`
+    /// holding an interpreter's path, a `PT_DYNAMIC`, or a type the parse passes over.
+    pub(crate) fn other_header(mut self, kind: u32, bytes: &[u8]) -> Self {
+        self.headers.push(Header {
+            kind,
+            flags: READABLE,
+            virtual_address: 0,
+            physical_address: 0,
+            bytes: bytes.to_vec(),
+            memory_bytes: bytes.len() as u64,
+            alignment: 1,
+        });
+        self
+    }
+
     /// The image's bytes.
     pub(crate) fn build(self) -> Vec<u8> {
         let phnum = self.headers.len();

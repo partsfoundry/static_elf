@@ -11,11 +11,10 @@ it maps a page, and it hands back the segments to map. It reads program headers 
 a `PT_NOTE` segment, over a whole image or one segment at a time. It is `no_std`, needs no
 allocator and has no dependencies.
 
-It does not relocate, link or run anything. The parse refuses a position-independent executable and
-a shared object. It does not read `PT_INTERP`, so an `ET_EXEC` that names an interpreter, such as
-one from `gcc -no-pie` without `-static`, passes; a loader that must refuse a dynamically linked
-program looks for a `PT_INTERP` segment itself. A reader that must accept every well-formed ELF
-file wants a general reader such as `object` or `goblin`.
+It does not relocate, link or run anything. The parse refuses a position-independent executable, a
+shared object and a dynamically linked program: an `ET_EXEC` with a `PT_INTERP` or `PT_DYNAMIC`
+program header, such as one from `gcc -no-pie` without `-static`. A reader that must accept every
+well-formed ELF file wants a general reader such as `object` or `goblin`.
 
 ## EXAMPLES
 
@@ -106,6 +105,8 @@ policy, with no setting to turn one off.
 | `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
 | `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
+| `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` or `PT_DYNAMIC` program header marks a dynamically linked program, which needs a dynamic linker to run. |
+| `EmptySegment` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 
 `Error` prints as a sentence and implements `core::error::Error`.
 
@@ -122,8 +123,9 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 - `p_align` of a `PT_LOAD`, and the congruence `p_vaddr mod p_align == p_offset mod p_align`. A
   loader that maps file pages directly, rather than copying them, must check the congruence
   itself.
-- `PT_INTERP`, `PT_DYNAMIC`, `PT_TLS`, `PT_GNU_STACK` and every other segment type but `PT_LOAD`.
-  Only the note lookup reads `PT_NOTE` segments; the parse does not.
+- The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
+  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Only the note lookup
+  reads `PT_NOTE` segments; the parse does not.
 - Section headers, of any kind.
 
 ## Building, testing and proving

@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification::only_interpreter_and_dynamic_headers_are_refused`.
+
+The defect: a `PT_DYNAMIC` header is refused as `NeedsInterpreter`, the copy of the arm above it.
+The file is still refused, so every test that asks only whether the parse failed still passes, but
+the caller is told the file names an interpreter it does not name.
+
+Expected to fail: the harness's `PT_DYNAMIC` arm, which asserts the refusal is
+`NeedsDynamicLinking` naming the header it was given.
+
+diff --git a/src/parse.rs b/src/parse.rs
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -431,7 +431,7 @@ pub(crate) fn check_segment_bounds(
+ pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) -> Option<Error> {
+     match p_type {
+         PT_INTERP => Some(Error::NeedsInterpreter { index, offset }),
+-        PT_DYNAMIC => Some(Error::NeedsDynamicLinking { index, offset }),
++        PT_DYNAMIC => Some(Error::NeedsInterpreter { index, offset }),
+         _ => None,
+     }
+ }

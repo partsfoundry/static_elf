@@ -67,6 +67,27 @@ pub enum Error {
     NeedsRelocation,
     /// Not an executable at all (a relocatable object, a core dump).
     NotExecutable,
+    /// A `PT_INTERP` program header: the file names a program interpreter, the dynamic linker that
+    /// must run before it, so it is a dynamically linked program. An `ET_EXEC` from a C compiler
+    /// asked for a non-position-independent executable but not a static one is the usual case.
+    /// OpenBSD's `sys/kern/exec_elf.c` reads `PT_INTERP` in the same first pass over the program
+    /// headers, before it maps anything.
+    #[non_exhaustive]
+    NeedsInterpreter {
+        /// The program header that names the interpreter, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
+    /// A `PT_DYNAMIC` program header: the file carries dynamic linking information (needed
+    /// libraries, symbols to bind, relocations to apply) that only a dynamic linker acts on.
+    #[non_exhaustive]
+    NeedsDynamicLinking {
+        /// The program header that names the dynamic section, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// `e_phentsize` is less than the 56 bytes of an ELF64 program header, so the entries the
     /// table claims do not exist as described.
     #[non_exhaustive]
@@ -109,6 +130,16 @@ pub enum Error {
     /// `p_memsz < p_filesz`: the segment claims to occupy less memory than it has bytes.
     #[non_exhaustive]
     MemorySmallerThanFile {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
+    /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no bytes, which maps nothing and has no page
+    /// range. OpenBSD's `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger
+    /// than `p_memsz`.
+    #[non_exhaustive]
+    EmptySegment {
         /// The program header that names the segment, counted from 0.
         index: usize,
         /// Where that program header starts in the file.
@@ -204,6 +235,14 @@ impl core::fmt::Display for Error {
                 f.write_str("a position-independent or shared object, which needs relocation")
             }
             Error::NotExecutable => f.write_str("not an executable"),
+            Error::NeedsInterpreter { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the file names a program interpreter, so it is dynamically linked"
+            ),
+            Error::NeedsDynamicLinking { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the file carries dynamic linking information"
+            ),
             Error::ProgramHeaderEntryTooSmall { entry_bytes } => write!(
                 f,
                 "a program header entry of {entry_bytes} bytes, smaller than a program header"
@@ -229,6 +268,10 @@ impl core::fmt::Display for Error {
             Error::MemorySmallerThanFile { index, offset } => write!(
                 f,
                 "program header {index} at byte {offset}: the segment claims less memory than it has bytes on disk"
+            ),
+            Error::EmptySegment { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment occupies no memory"
             ),
             Error::WritableAndExecutable { index, offset } => write!(
                 f,

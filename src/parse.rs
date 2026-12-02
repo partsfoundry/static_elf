@@ -18,6 +18,12 @@ pub(crate) const ET_EXEC: u16 = 2;
 /// `e_type` for a PIE / shared object. Needs relocation, which we do not do.
 pub(crate) const ET_DYN: u16 = 3;
 
+/// `p_type` of the dynamic linking information, which only a dynamic linker acts on.
+pub(crate) const PT_DYNAMIC: u32 = 2;
+
+/// `p_type` of the program interpreter's path, the dynamic linker that runs before the program.
+pub(crate) const PT_INTERP: u32 = 3;
+
 /// 64 bytes of ELF64 header, then program headers of 56 bytes each.
 pub(crate) const EHDR_SIZE_BYTES: usize = 64;
 
@@ -185,6 +191,11 @@ impl<'a> Elf<'a> {
         let mut entry_ok = false;
 
         for i in 0..self.phnum {
+            // A dynamically linked program, which this loader does not run. The policy refusals of
+            // `Error::NeedsInterpreter` and `Error::NeedsDynamicLinking`.
+            if let Some(refusal) = self.dynamic_linking_at(i)? {
+                return Err(refusal);
+            }
             let Some(seg) = self.segment_at(i)? else {
                 continue;
             };
@@ -231,6 +242,20 @@ impl<'a> Elf<'a> {
             return Err(Error::EntryNotExecutable);
         }
         Ok(())
+    }
+
+    /// The refusal the `i`th program header earns if it is a `PT_INTERP` or a `PT_DYNAMIC`.
+    fn dynamic_linking_at(&self, i: usize) -> Result<Option<Error>, Error> {
+        let offset = program_header_offset(self.phoff, i, self.phentsize, self.table_end).ok_or(
+            Error::ProgramHeadersOutOfBounds {
+                needed_bytes: self.table_end,
+            },
+        )?;
+        Ok(dynamic_linking_refusal(
+            u32le(self.bytes, offset),
+            i,
+            offset,
+        ))
     }
 
     /// The `i`th program header, if it is a `PT_LOAD`.
@@ -359,8 +384,8 @@ pub(crate) fn program_header_offset(
 /// raw fields and the file length, so Kani proves it panic-free and in bounds for every input.
 ///
 /// Returns the exclusive end offset of the segment's file data, so `[p_offset, end)` lies within a
-/// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `SegmentOffsetOverflow`,
-/// `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order. Loopless so the proofs reach
+/// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `EmptySegment`,
+/// `SegmentOffsetOverflow`, `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order. Loopless so the proofs reach
 /// it, which the whole parse is not.
 pub(crate) fn check_segment_bounds(
     file_len: usize,
@@ -373,6 +398,12 @@ pub(crate) fn check_segment_bounds(
     // A `memsz` too large for the target is larger than any `filesz` that fits it.
     if usize::try_from(memsz).is_ok_and(|memsz| memsz < filesz) {
         return Err(SegmentCause::MemorySmallerThanFile);
+    }
+
+    // A segment of no memory maps nothing. After the check above, `filesz` is 0 here too, so the
+    // one refusal covers the header OpenBSD refuses.
+    if memsz == 0 {
+        return Err(SegmentCause::Empty);
     }
 
     // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
@@ -394,10 +425,22 @@ pub(crate) fn check_segment_bounds(
     Ok(end)
 }
 
+/// The refusal a program header of type `p_type` earns for asking for dynamic linking:
+/// `NeedsInterpreter` for a `PT_INTERP`, `NeedsDynamicLinking` for a `PT_DYNAMIC`, and none for any
+/// other type. Loopless so the proofs reach it.
+pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) -> Option<Error> {
+    match p_type {
+        PT_INTERP => Some(Error::NeedsInterpreter { index, offset }),
+        PT_DYNAMIC => Some(Error::NeedsDynamicLinking { index, offset }),
+        _ => None,
+    }
+}
+
 /// Why [`check_segment_bounds`] refused a program header, before the caller adds its index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SegmentCause {
     MemorySmallerThanFile,
+    Empty,
     OffsetOverflow,
     OutOfBounds,
     VirtualAddressOverflow,
@@ -408,6 +451,7 @@ impl SegmentCause {
     pub(crate) fn at(self, index: usize, offset: usize) -> Error {
         match self {
             SegmentCause::MemorySmallerThanFile => Error::MemorySmallerThanFile { index, offset },
+            SegmentCause::Empty => Error::EmptySegment { index, offset },
             SegmentCause::OffsetOverflow => Error::SegmentOffsetOverflow { index, offset },
             SegmentCause::OutOfBounds => Error::SegmentOutOfBounds { index, offset },
             SegmentCause::VirtualAddressOverflow => Error::VirtualAddressOverflow { index, offset },
