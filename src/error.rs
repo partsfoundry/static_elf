@@ -1,6 +1,12 @@
-//! **Why a file was refused.**
+//! **Why a file was refused**: the one error type of the crate, shared by the parse and the note
+//! lookup.
 
-/// Why [`Elf::parse`](crate::Elf::parse) refused a file.
+/// Why [`Elf::parse`](crate::Elf::parse) or a note lookup refused a file.
+///
+/// One enum for the whole crate, since the parse and the note lookup refuse many of the same
+/// things. A variant about a program header carries its `index` in the table and its `offset`, where
+/// it starts in the file; one about a note carries its `offset` inside its segment. A header field
+/// sits at the one offset the ELF format gives it, so its refusal carries none.
 ///
 /// # Examples
 ///
@@ -20,29 +26,26 @@
 /// #     v[p..p + 4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
 /// #     v[p + 4..p + 8].copy_from_slice(&flags.to_le_bytes());
 /// #     v[p + 8..p + 16].copy_from_slice(&((EHDR + PHDR) as u64).to_le_bytes()); // p_offset
-/// #     v[p + 16..p + 24].copy_from_slice(&0x40_0000u64.to_le_bytes()); // p_vaddr
-/// #     v[p + 24..p + 32].copy_from_slice(&0x40_0000u64.to_le_bytes()); // p_paddr, equal here
+/// #     v[p + 16..p + 32].copy_from_slice(&[0x40_0000u64.to_le_bytes(); 2].concat()); // p_vaddr, p_paddr
 /// #     v[p + 32..p + 48].copy_from_slice(&[16u64.to_le_bytes(), 4096u64.to_le_bytes()].concat());
 /// #     v
 /// # }
 /// // W^X: a writable and executable segment is how a buffer overflow becomes code execution.
 /// let bad = image(READABLE | WRITABLE | EXECUTABLE, 0x40_0000);
-/// assert!(matches!(Elf::parse(&bad), Err(Error::WritableAndExecutable)));
-///
-/// // An entry point outside every executable segment is a program that cannot start.
-/// let nowhere = image(READABLE | EXECUTABLE, 0x99_0000);
-/// assert!(matches!(Elf::parse(&nowhere), Err(Error::EntryNotExecutable)));
+/// assert!(matches!(Elf::parse(&bad), Err(Error::WritableAndExecutable { index: 0, .. })));
 ///
 /// // A binary for another machine than this build's, which `parse_for_machine` accepts by name.
 /// let other = if NATIVE_MACHINE == MACHINE_X86_64 { MACHINE_AARCH64 } else { MACHINE_X86_64 };
 /// let mut foreign = image(READABLE | EXECUTABLE, 0x40_0000);
 /// foreign[18..20].copy_from_slice(&other.to_le_bytes());
-/// assert!(matches!(Elf::parse(&foreign), Err(Error::WrongMachine)));
+/// assert!(matches!(Elf::parse(&foreign), Err(Error::WrongMachine { machine, .. }) if machine == other));
 /// assert!(Elf::parse_for_machine(&foreign, other).is_ok());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Error {
-    /// Smaller than an ELF header. Not even worth looking at.
+    /// Smaller than the 64 bytes of an ELF header. A reader that streams a file reads at least 64
+    /// bytes before it asks again.
     TooSmall,
     /// No `\x7fELF`.
     BadMagic,
@@ -55,67 +58,220 @@ pub enum Error {
     BadVersion,
     /// `e_machine` is not the machine asked for: a riscv binary handed to an `aarch64` loader, say,
     /// caught here rather than as an illegal-instruction fault when the program starts.
-    WrongMachine,
+    #[non_exhaustive]
+    WrongMachine {
+        /// The `e_machine` the file names.
+        machine: u16,
+    },
     /// A position-independent executable (PIE) or shared object, which expects a dynamic linker to relocate it.
     NeedsRelocation,
     /// Not an executable at all (a relocatable object, a core dump).
     NotExecutable,
-    /// The program header table runs off the end of the file, its offset does not fit in a
-    /// `usize`, or `e_phentsize` is less than the 56 bytes of an ELF64 program header.
-    ProgramHeadersOutOfBounds,
+    /// `e_phentsize` is less than the 56 bytes of an ELF64 program header, so the entries the
+    /// table claims do not exist as described.
+    #[non_exhaustive]
+    ProgramHeaderEntryTooSmall {
+        /// The `e_phentsize` the file names.
+        entry_bytes: usize,
+    },
+    /// `e_phoff` does not fit a `usize`, or the end of the program header table does not.
+    ProgramHeadersOffsetOverflow,
+    /// The program header table runs past the end of the bytes given. A reader that streams a file
+    /// reads `needed_bytes` before it asks again; for a whole file, the table lies outside it.
+    #[non_exhaustive]
+    ProgramHeadersOutOfBounds {
+        /// Where the table ends: the length of a head that holds it.
+        needed_bytes: usize,
+    },
+    /// More than 64 program headers, the bound on the O(n^2) overlap check.
+    #[non_exhaustive]
+    TooManyProgramHeaders {
+        /// The `e_phnum` the file names.
+        count: usize,
+    },
     /// A segment's file contents run off the end of the file. `p_offset + p_filesz` is hostile,
     /// and a loader that trusted it would map whatever follows the buffer into a process.
-    SegmentOutOfBounds,
+    #[non_exhaustive]
+    SegmentOutOfBounds {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
+    /// A segment's `p_offset` or `p_filesz` does not fit a `usize`, or their sum does not.
+    #[non_exhaustive]
+    SegmentOffsetOverflow {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// `p_memsz < p_filesz`: the segment claims to occupy less memory than it has bytes.
-    MemorySmallerThanFile,
+    #[non_exhaustive]
+    MemorySmallerThanFile {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// A segment that is both writable and executable. A page that is both is how a buffer
     /// overflow becomes code execution, so a loader holding W^X refuses the file asking for one.
-    WritableAndExecutable,
+    #[non_exhaustive]
+    WritableAndExecutable {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// A segment that is neither readable nor executable. Nothing can ever touch it.
-    SegmentUnreachable,
+    #[non_exhaustive]
+    SegmentUnreachable {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// Two segments want the same page, on pages of the size the parse was given (4 KiB unless
     /// [`Elf::parse_with`](crate::Elf::parse_with) named another). Legal ELF, and common when
     /// `.text` and `.rodata` share a page, but refused: a loader that gives each segment its own
     /// permissions cannot give one page two, so a linker script for this loader page-aligns every
     /// segment.
-    SegmentsOverlap,
+    #[non_exhaustive]
+    SegmentsOverlap {
+        /// The later of the two program headers, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+        /// The earlier one, whose page the later one wants.
+        other_index: usize,
+    },
     /// The entry point is not inside the file bytes of any executable segment. Outside every one,
     /// the program cannot start. Inside one but past its `p_filesz`, in the zero-filled tail, it
     /// starts by executing zeros, which faults on every architecture this crate reads.
     EntryNotExecutable,
     /// `p_vaddr + p_memsz` overflows, caught so the entry check and page math cannot wrap.
-    VirtualAddressOverflow,
-    /// More than 64 program headers, the bound on the O(n^2) overlap check.
-    TooManyProgramHeaders,
+    #[non_exhaustive]
+    VirtualAddressOverflow {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
+    /// The end of a segment, rounded up to the page size the parse was given, overflows: the
+    /// segment ends in the last page of the address space, whose end no `u64` holds.
+    #[non_exhaustive]
+    PageRoundedEndOverflow {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
+    /// A `PT_NOTE` whose `p_align` is not 0, 1, 4 or 8. The reader pads notes to 8 bytes under
+    /// `p_align` 8 and to 4 bytes under the other three, as the reader in Low Level Virtual
+    /// Machine (LLVM), the compiler toolkit behind Clang, does, which accepts 0 for Linux core
+    /// dumps and still accepts 1.
+    #[non_exhaustive]
+    BadAlignment {
+        /// The `p_align` the note segment names.
+        alignment: u64,
+    },
+    /// A note header, name or descriptor (with its padding) runs past the end of its segment.
+    #[non_exhaustive]
+    Truncated {
+        /// Where the note that runs past the end starts, inside its segment.
+        offset: usize,
+    },
+    /// The owner and type asked for appear more than once.
+    #[non_exhaustive]
+    Duplicate {
+        /// Where the second copy starts, inside its segment.
+        offset: usize,
+    },
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Error::TooSmall => "smaller than an ELF header",
-            Error::BadMagic => "not an ELF file",
-            Error::Not64Bit => "not a 64-bit ELF file",
-            Error::NotLittleEndian => "not a little-endian ELF file",
-            Error::BadVersion => "an ELF version other than 1",
-            Error::WrongMachine => "built for another machine",
+        match *self {
+            Error::TooSmall => f.write_str("smaller than an ELF header"),
+            Error::BadMagic => f.write_str("not an ELF file"),
+            Error::Not64Bit => f.write_str("not a 64-bit ELF file"),
+            Error::NotLittleEndian => f.write_str("not a little-endian ELF file"),
+            Error::BadVersion => f.write_str("an ELF version other than 1"),
+            Error::WrongMachine { machine } => {
+                write!(f, "built for another machine, e_machine {machine}")
+            }
             Error::NeedsRelocation => {
-                "a position-independent or shared object, which needs relocation"
+                f.write_str("a position-independent or shared object, which needs relocation")
             }
-            Error::NotExecutable => "not an executable",
-            Error::ProgramHeadersOutOfBounds => {
-                "the program header table runs off the end of the file"
+            Error::NotExecutable => f.write_str("not an executable"),
+            Error::ProgramHeaderEntryTooSmall { entry_bytes } => write!(
+                f,
+                "a program header entry of {entry_bytes} bytes, smaller than a program header"
+            ),
+            Error::ProgramHeadersOffsetOverflow => {
+                f.write_str("the program header table's offset or end does not fit the target")
             }
-            Error::SegmentOutOfBounds => "a segment's file contents run off the end of the file",
-            Error::MemorySmallerThanFile => {
-                "a segment claims less memory than it has bytes on disk"
+            Error::ProgramHeadersOutOfBounds { needed_bytes } => write!(
+                f,
+                "the program header table ends at byte {needed_bytes}, past the bytes given"
+            ),
+            Error::TooManyProgramHeaders { count } => {
+                write!(f, "{count} program headers, more than the parser accepts")
             }
-            Error::WritableAndExecutable => "a segment is both writable and executable",
-            Error::SegmentUnreachable => "a segment is neither readable nor executable",
-            Error::SegmentsOverlap => "two segments want the same page",
-            Error::EntryNotExecutable => "the entry point is not inside an executable segment",
-            Error::VirtualAddressOverflow => "a segment's address range overflows",
-            Error::TooManyProgramHeaders => "more program headers than the parser accepts",
-        })
+            Error::SegmentOutOfBounds { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment's file contents run off the end of the file"
+            ),
+            Error::SegmentOffsetOverflow { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment's file range does not fit the target"
+            ),
+            Error::MemorySmallerThanFile { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment claims less memory than it has bytes on disk"
+            ),
+            Error::WritableAndExecutable { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment is both writable and executable"
+            ),
+            Error::SegmentUnreachable { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment is neither readable nor executable"
+            ),
+            Error::SegmentsOverlap {
+                index,
+                offset,
+                other_index,
+            } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment wants a page program header \
+                 {other_index} has"
+            ),
+            Error::EntryNotExecutable => {
+                f.write_str("the entry point is not inside an executable segment")
+            }
+            Error::VirtualAddressOverflow { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment's address range overflows"
+            ),
+            Error::PageRoundedEndOverflow { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment's end, rounded up to a page, overflows"
+            ),
+            Error::BadAlignment { alignment } => write!(
+                f,
+                "a note segment's alignment is {alignment}, not 0, 1, 4 or 8"
+            ),
+            Error::Truncated { offset } => write!(
+                f,
+                "the note at byte {offset} of its segment runs past the segment's end"
+            ),
+            Error::Duplicate { offset } => write!(
+                f,
+                "the owner and type asked for appear more than once, again at byte {offset} of a \
+                 note segment"
+            ),
+        }
     }
 }
 

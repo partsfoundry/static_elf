@@ -1,5 +1,6 @@
 use super::*;
 use crate::forge::Builder;
+use crate::machine::{FOREIGN_MACHINES, KNOWN_MACHINES, foreign_machines, unknown_machine};
 extern crate std;
 use std::vec::Vec;
 
@@ -21,12 +22,96 @@ fn a_good_binary_parses() {
     let segs: Vec<_> = elf.segments().collect();
     assert_eq!(segs.len(), 2);
 
-    assert_eq!(segs[0].virtual_address, 0x40_0000);
-    assert_eq!(segs[0].physical_address, 0x40_0000);
+    assert_eq!(segs[0].virtual_address(), 0x40_0000);
+    assert_eq!(segs[0].physical_address(), 0x40_0000);
     assert!(segs[0].is_executable() && !segs[0].is_writable());
-    assert_eq!(segs[0].data, &[0xaa; 16]);
+    assert_eq!(segs[0].flags(), READABLE | EXECUTABLE);
+    assert_eq!(segs[0].data(), &[0xaa; 16]);
+    assert_eq!(segs[0].memory_bytes(), 16);
 
     assert!(segs[1].is_writable() && !segs[1].is_executable());
+}
+
+/// `offset` is where `data` starts in the file and `alignment` is the header's `p_align`, both
+/// read back as the file wrote them.
+#[test]
+fn a_segment_reads_back_its_file_offset_and_alignment() {
+    let mut bytes = good();
+    // The second program header's `p_align`, at byte 48 of the header that starts at 64 + 56.
+    let second = 64 + PHDR_SIZE_BYTES;
+    bytes[second + 48..second + 56].copy_from_slice(&0x1000u64.to_le_bytes());
+    let elf = Elf::parse(&bytes).unwrap();
+    for seg in elf.segments() {
+        let start = seg.offset() as usize;
+        assert_eq!(&bytes[start..start + seg.data().len()], seg.data());
+    }
+    let segs: Vec<_> = elf.segments().collect();
+    assert_eq!(segs[0].alignment(), 0);
+    assert_eq!(segs[1].alignment(), 0x1000);
+    assert!(segs[0].offset() < segs[1].offset());
+}
+
+/// A refusal names the program header it is about by its place in the table, so a file of many
+/// segments says which one is wrong.
+#[test]
+fn a_refusal_names_the_program_header_it_is_about() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE | WRITABLE, 0x41_0000, &[0xbb; 8], 8)
+        .seg(0, 0x42_0000, &[0xcc; 8], 8)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentUnreachable {
+            index: 2,
+            offset: 64 + 2 * PHDR_SIZE_BYTES
+        })
+    );
+}
+
+/// **A segment whose end, rounded up to a page, passes `u64::MAX` is refused.** Its end itself
+/// fits, so the virtual address check passes it; rounded up, the end wraps, and `page_range` would
+/// have saturated it to an address that is not on a page boundary.
+#[test]
+fn a_segment_whose_page_rounded_end_overflows_is_refused() {
+    let last_page = u64::MAX - 0xfff;
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE, last_page, &[0xbb; 8], 8)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::PageRoundedEndOverflow {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES
+        })
+    );
+}
+
+/// The page just below the last one still parses, and its range ends exactly on the last page's
+/// start. On a page size larger than the parse's, the same segment saturates rather than wraps.
+#[test]
+fn a_segment_ending_on_the_last_page_boundary_parses() {
+    let last_page = u64::MAX - 0xfff;
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE, last_page - 0x1000, &[0xbb; 8], 0x1000)
+        .build();
+    let elf = Elf::parse(&bytes).expect("the end rounds to the last page's start");
+    let seg = elf.segments().nth(1).unwrap();
+    assert_eq!(
+        seg.page_range(PageBytes::FOUR_KIBIBYTES),
+        (last_page - 0x1000, last_page)
+    );
+    let huge = PageBytes::new(1 << 63).unwrap();
+    assert_eq!(seg.page_range(huge), (1 << 63, u64::MAX));
+    assert_eq!(
+        Elf::parse_with(&bytes, NATIVE_MACHINE, huge).err(),
+        Some(Error::PageRoundedEndOverflow {
+            index: 1,
+            offset: 64 + PHDR_SIZE_BYTES
+        })
+    );
 }
 
 /// **`memsz > filesz` is `.bss`, and forgetting it is the classic ELF loader bug.**
@@ -59,7 +144,13 @@ fn a_writable_executable_segment_is_refused() {
         .seg(READABLE | WRITABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
         .build();
 
-    assert_eq!(Elf::parse(&bytes).err(), Some(Error::WritableAndExecutable),);
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::WritableAndExecutable {
+            index: 0,
+            offset: 64
+        }),
+    );
 }
 
 /// A segment whose contents run off the end of the file.
@@ -74,7 +165,10 @@ fn a_segment_that_runs_off_the_end_is_refused() {
     b.lie_about_filesz = Some(0x1000_0000);
     assert_eq!(
         Elf::parse(&b.build()).err(),
-        Some(Error::SegmentOutOfBounds)
+        Some(Error::SegmentOutOfBounds {
+            index: 0,
+            offset: 64
+        })
     );
 }
 
@@ -84,7 +178,10 @@ fn an_offset_that_overflows_is_refused() {
     b.lie_about_offset = Some(u64::MAX - 3); // p_offset + p_filesz wraps
     assert_eq!(
         Elf::parse(&b.build()).err(),
-        Some(Error::SegmentOutOfBounds)
+        Some(Error::SegmentOffsetOverflow {
+            index: 0,
+            offset: 64
+        })
     );
 }
 
@@ -93,7 +190,13 @@ fn memsz_smaller_than_filesz_is_refused() {
     let bytes = Builder::new()
         .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 4) // memsz 4 < filesz 16
         .build();
-    assert_eq!(Elf::parse(&bytes).err(), Some(Error::MemorySmallerThanFile));
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::MemorySmallerThanFile {
+            index: 0,
+            offset: 64
+        })
+    );
 }
 
 /// A binary for a machine the crate does not name at all is refused. SPARC (Scalable Processor Architecture, 2) goes through
@@ -104,7 +207,10 @@ fn a_binary_for_another_machine_is_refused() {
     const EM_SPARC: u16 = unknown_machine(2);
     let mut b = Builder::new().seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16);
     b.e_machine = EM_SPARC;
-    assert_eq!(Elf::parse(&b.build()).err(), Some(Error::WrongMachine));
+    assert_eq!(
+        Elf::parse(&b.build()).err(),
+        Some(Error::WrongMachine { machine: EM_SPARC })
+    );
 }
 
 /// A binary for either of the other named architectures is refused: the check is symmetric.
@@ -114,7 +220,10 @@ fn a_binary_for_the_other_supported_machine_is_refused() {
     for machine in FOREIGN_MACHINES {
         let mut b = Builder::new().seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16);
         b.e_machine = machine;
-        assert_eq!(Elf::parse(&b.build()).err(), Some(Error::WrongMachine));
+        assert_eq!(
+            Elf::parse(&b.build()).err(),
+            Some(Error::WrongMachine { machine })
+        );
     }
 }
 
@@ -248,14 +357,16 @@ fn the_program_header_entry_size_boundary_is_one_whole_header() {
     bytes[54..56].copy_from_slice(&((PHDR_SIZE_BYTES - 1) as u16).to_le_bytes());
     assert_eq!(
         Elf::parse(&bytes).err(),
-        Some(Error::ProgramHeadersOutOfBounds)
+        Some(Error::ProgramHeaderEntryTooSmall {
+            entry_bytes: PHDR_SIZE_BYTES - 1
+        })
     );
     let mut bytes = good();
     bytes[54..56].copy_from_slice(&((PHDR_SIZE_BYTES + 8) as u16).to_le_bytes());
-    assert_ne!(
+    assert!(!matches!(
         Elf::parse(&bytes).err(),
-        Some(Error::ProgramHeadersOutOfBounds)
-    );
+        Some(Error::ProgramHeaderEntryTooSmall { .. })
+    ));
 }
 
 /// `e_phentsize` smaller than a program header means the table entries we would read do not
@@ -266,7 +377,7 @@ fn a_short_phentsize_is_refused() {
     bytes[54..56].copy_from_slice(&8u16.to_le_bytes());
     assert_eq!(
         Elf::parse(&bytes).err(),
-        Some(Error::ProgramHeadersOutOfBounds)
+        Some(Error::ProgramHeaderEntryTooSmall { entry_bytes: 8 })
     );
 }
 
@@ -326,7 +437,11 @@ fn the_overlap_check_follows_the_page_size_given() {
     let sixteen = PageBytes::new(0x4000).unwrap();
     assert_eq!(
         Elf::parse_with(&bytes, NATIVE_MACHINE, sixteen).err(),
-        Some(Error::SegmentsOverlap)
+        Some(Error::SegmentsOverlap {
+            index: 1,
+            offset: 120,
+            other_index: 0
+        })
     );
     Elf::parse_with(&bytes, NATIVE_MACHINE, PageBytes::FOUR_KIBIBYTES).expect("as parse");
 }
@@ -361,7 +476,14 @@ fn two_segments_in_the_same_page_are_refused() {
         .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
         .seg(READABLE | WRITABLE, 0x40_0800, &[0xbb; 16], 16) // same 4 KiB page
         .build();
-    assert_eq!(Elf::parse(&bytes).err(), Some(Error::SegmentsOverlap));
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 1,
+            offset: 120,
+            other_index: 0
+        })
+    );
 }
 
 #[test]
@@ -373,7 +495,10 @@ fn a_segment_whose_virtual_address_range_overflows_is_refused() {
     // Must return an Err, and crucially must NOT panic on the overflow.
     assert_eq!(
         Elf::parse(&b.build()).err(),
-        Some(Error::VirtualAddressOverflow)
+        Some(Error::VirtualAddressOverflow {
+            index: 0,
+            offset: 64
+        })
     );
 }
 
@@ -385,7 +510,7 @@ fn too_many_program_headers_are_refused() {
     }
     assert_eq!(
         Elf::parse(&b.build()).err(),
-        Some(Error::TooManyProgramHeaders)
+        Some(Error::TooManyProgramHeaders { count: 65 })
     );
 }
 
@@ -425,8 +550,8 @@ fn a_physical_address_may_differ_from_the_virtual_one() {
     let elf = Elf::parse(&bytes).expect("should parse");
     let segs: Vec<_> = elf.segments().collect();
 
-    assert_eq!(segs[1].virtual_address, 0x16_5000);
-    assert_eq!(segs[1].physical_address, 0x8000);
+    assert_eq!(segs[1].virtual_address(), 0x16_5000);
+    assert_eq!(segs[1].physical_address(), 0x8000);
 }
 
 /// **Nothing validates `physical_address`, on purpose.** Every check in `parse` (bounds, overlap,
@@ -444,8 +569,8 @@ fn a_nonsense_physical_address_is_not_a_parse_error() {
     let elf = Elf::parse(&bytes).expect("paddr is carried, not judged");
     let segs: Vec<_> = elf.segments().collect();
 
-    assert_eq!(segs[0].physical_address, u64::MAX);
-    assert_eq!(segs[1].physical_address, 0);
+    assert_eq!(segs[0].physical_address(), u64::MAX);
+    assert_eq!(segs[1].physical_address(), 0);
     // And `page_range` is the *virtual* range, which is the other half of the same trap.
     assert_eq!(
         segs[0].page_range(PageBytes::FOUR_KIBIBYTES),
@@ -460,6 +585,8 @@ fn page_range_covers_the_whole_segment() {
         physical_address: 0x40_0800,
         memory_bytes: 0x900,
         flags: READABLE,
+        offset: 0,
+        alignment: 0x1000,
         data: &[],
     };
     // 0x400800..0x401100 spans two pages: 0x400000 and 0x401000.
@@ -478,6 +605,8 @@ fn page_range_rounds_to_the_page_size_given() {
         physical_address: 0x40_0800,
         memory_bytes: 0x900,
         flags: READABLE,
+        offset: 0,
+        alignment: 0x1000,
         data: &[],
     };
     let sixteen = PageBytes::new(0x4000).unwrap();
@@ -493,14 +622,21 @@ fn page_range_rounds_to_the_page_size_given() {
 fn errors_print_and_a_64_bit_field_is_never_truncated() {
     extern crate std;
     use std::string::ToString;
-    let error: &dyn core::error::Error = &Error::SegmentOutOfBounds;
-    assert!(error.to_string().contains("off the end"));
-    let note: &dyn core::error::Error = &NoteError::Duplicate;
+    let error: &dyn core::error::Error = &Error::SegmentOutOfBounds {
+        index: 2,
+        offset: 176,
+    };
+    assert_eq!(
+        error.to_string(),
+        "program header 2 at byte 176: the segment's file contents run off the end of the file"
+    );
+    let note: &dyn core::error::Error = &Error::Duplicate { offset: 24 };
     assert!(note.to_string().contains("more than once"));
+    assert!(note.to_string().contains("24"));
     // `memsz` too large for `usize` is not "less than" any `filesz` that fits.
     assert_ne!(
         check_segment_bounds(1 << 20, 0, 16, 0x40_0000, u64::MAX),
-        Err(Error::MemorySmallerThanFile)
+        Err(SegmentCause::MemorySmallerThanFile)
     );
 }
 
@@ -510,38 +646,39 @@ fn every_refusal_prints_a_distinct_sentence() {
     extern crate std;
     use std::collections::HashSet;
     use std::string::ToString;
+    let (index, offset) = (3, 232);
     let errors = [
         Error::TooSmall,
         Error::BadMagic,
         Error::Not64Bit,
         Error::NotLittleEndian,
         Error::BadVersion,
-        Error::WrongMachine,
+        Error::WrongMachine { machine: 2 },
         Error::NeedsRelocation,
         Error::NotExecutable,
-        Error::ProgramHeadersOutOfBounds,
-        Error::SegmentOutOfBounds,
-        Error::MemorySmallerThanFile,
-        Error::WritableAndExecutable,
-        Error::SegmentUnreachable,
-        Error::SegmentsOverlap,
+        Error::ProgramHeaderEntryTooSmall { entry_bytes: 8 },
+        Error::ProgramHeadersOffsetOverflow,
+        Error::ProgramHeadersOutOfBounds { needed_bytes: 120 },
+        Error::TooManyProgramHeaders { count: 65 },
+        Error::SegmentOutOfBounds { index, offset },
+        Error::SegmentOffsetOverflow { index, offset },
+        Error::MemorySmallerThanFile { index, offset },
+        Error::WritableAndExecutable { index, offset },
+        Error::SegmentUnreachable { index, offset },
+        Error::SegmentsOverlap {
+            index,
+            offset,
+            other_index: 1,
+        },
         Error::EntryNotExecutable,
-        Error::VirtualAddressOverflow,
-        Error::TooManyProgramHeaders,
-    ];
-    let notes = [
-        NoteError::NotReadable,
-        NoteError::SegmentOutOfBounds,
-        NoteError::BadAlignment,
-        NoteError::Truncated,
-        NoteError::Duplicate,
+        Error::VirtualAddressOverflow { index, offset },
+        Error::PageRoundedEndOverflow { index, offset },
+        Error::BadAlignment { alignment: 2 },
+        Error::Truncated { offset },
+        Error::Duplicate { offset },
     ];
     let mut seen = HashSet::new();
-    for text in errors
-        .iter()
-        .map(ToString::to_string)
-        .chain(notes.iter().map(ToString::to_string))
-    {
+    for text in errors.iter().map(ToString::to_string) {
         assert!(!text.is_empty());
         assert!(seen.insert(text));
     }

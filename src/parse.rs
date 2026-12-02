@@ -66,7 +66,7 @@ pub(crate) const MAXIMUM_PHNUM: usize = 64;
 /// assert_eq!(seg.page_range(PageBytes::FOUR_KIBIBYTES), (0x40_0000, 0x40_1000));
 ///
 /// // Equal here; a program loader maps at the virtual one, a boot loader places at the other.
-/// assert_eq!(seg.physical_address, seg.virtual_address);
+/// assert_eq!(seg.physical_address(), seg.virtual_address());
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Elf<'a> {
@@ -87,6 +87,20 @@ impl<'a> Elf<'a> {
     /// machine is [`Error::WrongMachine`]. [`parse_for_machine`](Self::parse_for_machine) names the
     /// machine instead. No two segments may share a 4 KiB page;
     /// [`parse_with`](Self::parse_with) names the page size as well.
+    ///
+    /// It exists on `aarch64`, `riscv64` and `x86_64`. A build for another architecture has no
+    /// machine of its own, and calls [`parse_for_machine`](Self::parse_for_machine).
+    ///
+    /// # Errors
+    ///
+    /// Every variant of [`Error`] except the three a note lookup returns:
+    /// [`BadAlignment`](Error::BadAlignment), [`Truncated`](Error::Truncated) and
+    /// [`Duplicate`](Error::Duplicate).
+    #[cfg(any(
+        target_arch = "riscv64",
+        target_arch = "x86_64",
+        target_arch = "aarch64"
+    ))]
     pub fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
         Self::parse_with(bytes, EXPECTED_MACHINE, PageBytes::FOUR_KIBIBYTES)
     }
@@ -97,6 +111,10 @@ impl<'a> Elf<'a> {
     /// [`MACHINE_X86_64`]. A tool on one machine that checks a program for another (a packager
     /// validating every member of an aarch64 package on an `x86_64` build host) calls this. Every
     /// other check is the same as `parse`'s.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse`](Self::parse) returns.
     pub fn parse_for_machine(bytes: &'a [u8], machine: u16) -> Result<Self, Error> {
         Self::parse_with(bytes, machine, PageBytes::FOUR_KIBIBYTES)
     }
@@ -107,6 +125,10 @@ impl<'a> Elf<'a> {
     /// A loader that maps in pages larger than 4 KiB passes its own page size. Two segments in
     /// different 4 KiB pages of one 16 KiB page pass `parse`, and a loader mapping 16 KiB pages
     /// then meets a page it has already mapped, after part of the program is in place.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse`](Self::parse) returns.
     pub fn parse_with(bytes: &'a [u8], machine: u16, page_bytes: PageBytes) -> Result<Self, Error> {
         if bytes.len() < EHDR_SIZE_BYTES {
             return Err(Error::TooSmall);
@@ -129,7 +151,7 @@ impl<'a> Elf<'a> {
         let e_machine = u16le(bytes, 18);
 
         if e_machine != machine {
-            return Err(Error::WrongMachine);
+            return Err(Error::WrongMachine { machine: e_machine });
         }
         match e_type {
             ET_EXEC => {}
@@ -138,32 +160,12 @@ impl<'a> Elf<'a> {
         }
 
         let entry = u64le(bytes, 24);
-        // A 64-bit offset the target cannot hold names nothing, rather than truncating onto
-        // other bytes on a target whose `usize` is narrower.
-        let phoff =
-            usize::try_from(u64le(bytes, 32)).map_err(|_| Error::ProgramHeadersOutOfBounds)?;
-        let phentsize = u16le(bytes, 54) as usize;
-        let phnum = u16le(bytes, 56) as usize;
-
-        if phentsize < PHDR_SIZE_BYTES {
-            return Err(Error::ProgramHeadersOutOfBounds);
-        }
-        if phnum > MAXIMUM_PHNUM {
-            return Err(Error::TooManyProgramHeaders);
-        }
-
-        // The bounds check on the program header table itself. `phoff` and `phnum` come out of
-        // the file, so they are hostile input, and `phoff + phnum * phentsize` is exactly the
-        // kind of arithmetic that wraps.
-        let table_len = phnum
-            .checked_mul(phentsize)
-            .ok_or(Error::ProgramHeadersOutOfBounds)?;
-        let table_end = phoff
-            .checked_add(table_len)
-            .ok_or(Error::ProgramHeadersOutOfBounds)?;
-        if table_end > bytes.len() {
-            return Err(Error::ProgramHeadersOutOfBounds);
-        }
+        let ProgramHeaderTable {
+            phoff,
+            phentsize,
+            phnum,
+            end: table_end,
+        } = program_header_table(bytes)?;
 
         let elf = Elf {
             bytes,
@@ -186,13 +188,19 @@ impl<'a> Elf<'a> {
             let Some(seg) = self.segment_at(i)? else {
                 continue;
             };
+            // `segment_at` found the header, so `program_header_offset` gives its place.
+            let offset = self.phoff + i * self.phentsize;
 
             if seg.is_writable() && seg.is_executable() {
-                return Err(Error::WritableAndExecutable);
+                return Err(Error::WritableAndExecutable { index: i, offset });
             }
             if !seg.is_readable() && !seg.is_executable() {
-                return Err(Error::SegmentUnreachable);
+                return Err(Error::SegmentUnreachable { index: i, offset });
             }
+            // After this, `page_range` on the parse's own page size is exact. See
+            // `Error::PageRoundedEndOverflow`.
+            page_rounded_end(seg.virtual_address, seg.memory_bytes, page_bytes)
+                .ok_or(Error::PageRoundedEndOverflow { index: i, offset })?;
 
             // The file's bytes, not `memory_bytes`: past them is the zero-filled tail, and a
             // program that starts there executes zeros. See `Error::EntryNotExecutable`.
@@ -209,7 +217,11 @@ impl<'a> Elf<'a> {
                     let (a0, a1) = seg.page_range(page_bytes);
                     let (b0, b1) = other.page_range(page_bytes);
                     if a0 < b1 && b0 < a1 {
-                        return Err(Error::SegmentsOverlap);
+                        return Err(Error::SegmentsOverlap {
+                            index: i,
+                            offset,
+                            other_index: j,
+                        });
                     }
                 }
             }
@@ -223,8 +235,11 @@ impl<'a> Elf<'a> {
 
     /// The `i`th program header, if it is a `PT_LOAD`.
     fn segment_at(&self, i: usize) -> Result<Option<Segment<'a>>, Error> {
-        let off = program_header_offset(self.phoff, i, self.phentsize, self.table_end)
-            .ok_or(Error::ProgramHeadersOutOfBounds)?;
+        let off = program_header_offset(self.phoff, i, self.phentsize, self.table_end).ok_or(
+            Error::ProgramHeadersOutOfBounds {
+                needed_bytes: self.table_end,
+            },
+        )?;
         let ph = &self.bytes[off..off + PHDR_SIZE_BYTES];
 
         if u32le(ph, 0) != PT_LOAD {
@@ -232,25 +247,34 @@ impl<'a> Elf<'a> {
         }
 
         let flags = u32le(ph, 4);
-        let p_offset = usize::try_from(u64le(ph, 8)).map_err(|_| Error::SegmentOutOfBounds)?;
+        let raw_offset = u64le(ph, 8);
+        let overflow = Error::SegmentOffsetOverflow {
+            index: i,
+            offset: off,
+        };
+        let p_offset = usize::try_from(raw_offset).map_err(|_| overflow)?;
         let vaddr = u64le(ph, 16);
         let paddr = u64le(ph, 24);
-        let filesz = usize::try_from(u64le(ph, 32)).map_err(|_| Error::SegmentOutOfBounds)?;
+        let filesz = usize::try_from(u64le(ph, 32)).map_err(|_| overflow)?;
         let memsz = u64le(ph, 40);
+        let alignment = u64le(ph, 48);
 
         // Every check on the hostile fields; the slice below relies on its `end`.
-        let end = check_segment_bounds(self.bytes.len(), p_offset, filesz, vaddr, memsz)?;
+        let end = check_segment_bounds(self.bytes.len(), p_offset, filesz, vaddr, memsz)
+            .map_err(|cause| cause.at(i, off))?;
 
         Ok(Some(Segment {
             virtual_address: vaddr,
             physical_address: paddr,
             memory_bytes: memsz,
             flags,
+            offset: raw_offset,
+            alignment,
             data: &self.bytes[p_offset..end],
         }))
     }
 
-    /// Where execution begins. Validated to be inside an executable segment.
+    /// Where execution begins. Validated to be inside the file bytes of an executable segment.
     pub fn entry(&self) -> u64 {
         self.entry
     }
@@ -262,6 +286,53 @@ impl<'a> Elf<'a> {
         // that count segments catch.
         (0..self.phnum).filter_map(|i| self.segment_at(i).ok().flatten())
     }
+}
+
+/// Where the program header table lies in a file's first bytes, read from its header.
+pub(crate) struct ProgramHeaderTable {
+    pub(crate) phoff: usize,
+    pub(crate) phentsize: usize,
+    pub(crate) phnum: usize,
+    /// Where the table ends, at or before the end of the bytes it was read from.
+    pub(crate) end: usize,
+}
+
+/// The program header table of `bytes`, whose first 64 bytes are a header the caller has checked
+/// for the magic, the class and the byte order. The parse and the note walk both call it, so the
+/// two refuse a table the same way.
+pub(crate) fn program_header_table(bytes: &[u8]) -> Result<ProgramHeaderTable, Error> {
+    // A 64-bit offset the target cannot hold names nothing, rather than truncating onto
+    // other bytes on a target whose `usize` is narrower.
+    let phoff =
+        usize::try_from(u64le(bytes, 32)).map_err(|_| Error::ProgramHeadersOffsetOverflow)?;
+    let phentsize = u16le(bytes, 54) as usize;
+    let phnum = u16le(bytes, 56) as usize;
+
+    if phentsize < PHDR_SIZE_BYTES {
+        return Err(Error::ProgramHeaderEntryTooSmall {
+            entry_bytes: phentsize,
+        });
+    }
+    if phnum > MAXIMUM_PHNUM {
+        return Err(Error::TooManyProgramHeaders { count: phnum });
+    }
+
+    // The bounds check on the program header table itself. `phoff` and `phnum` come out of the
+    // file, so they are hostile input, and `phoff + phnum * phentsize` is exactly the kind of
+    // arithmetic that wraps. `phnum <= 64` and `phentsize <= u16::MAX`, so the product cannot
+    // wrap; the sum can.
+    let end = phoff
+        .checked_add(phnum * phentsize)
+        .ok_or(Error::ProgramHeadersOffsetOverflow)?;
+    if end > bytes.len() {
+        return Err(Error::ProgramHeadersOutOfBounds { needed_bytes: end });
+    }
+    Ok(ProgramHeaderTable {
+        phoff,
+        phentsize,
+        phnum,
+        end,
+    })
 }
 
 /// Where the `i`th program header starts, `phoff + i * phentsize`, when all `PHDR_SIZE_BYTES` bytes of it
@@ -288,29 +359,29 @@ pub(crate) fn program_header_offset(
 /// raw fields and the file length, so Kani proves it panic-free and in bounds for every input.
 ///
 /// Returns the exclusive end offset of the segment's file data, so `[p_offset, end)` lies within a
-/// `file_len`-byte file, or the error the fields earn: `MemorySmallerThanFile`, `SegmentOutOfBounds`,
-/// then `VirtualAddressOverflow`, in that order. Loopless so the proofs reach it, which the whole parse
-/// is not.
+/// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `SegmentOffsetOverflow`,
+/// `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order. Loopless so the proofs reach
+/// it, which the whole parse is not.
 pub(crate) fn check_segment_bounds(
     file_len: usize,
     p_offset: usize,
     filesz: usize,
     vaddr: u64,
     memsz: u64,
-) -> Result<usize, Error> {
+) -> Result<usize, SegmentCause> {
     // The segment cannot claim less memory than it has bytes on disk.
     // A `memsz` too large for the target is larger than any `filesz` that fits it.
     if usize::try_from(memsz).is_ok_and(|memsz| memsz < filesz) {
-        return Err(Error::MemorySmallerThanFile);
+        return Err(SegmentCause::MemorySmallerThanFile);
     }
 
     // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
     // checked rather than trusted.
     let end = p_offset
         .checked_add(filesz)
-        .ok_or(Error::SegmentOutOfBounds)?;
+        .ok_or(SegmentCause::OffsetOverflow)?;
     if end > file_len {
-        return Err(Error::SegmentOutOfBounds);
+        return Err(SegmentCause::OutOfBounds);
     }
 
     // The virtual range must not overflow: `vaddr + memsz` feeds the entry check and `page_range`,
@@ -318,9 +389,41 @@ pub(crate) fn check_segment_bounds(
     // i.e. a crafted binary halting the loader that was handed it.
     vaddr
         .checked_add(memsz)
-        .ok_or(Error::VirtualAddressOverflow)?;
+        .ok_or(SegmentCause::VirtualAddressOverflow)?;
 
     Ok(end)
+}
+
+/// Why [`check_segment_bounds`] refused a program header, before the caller adds its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegmentCause {
+    MemorySmallerThanFile,
+    OffsetOverflow,
+    OutOfBounds,
+    VirtualAddressOverflow,
+}
+
+impl SegmentCause {
+    /// The refusal of program header `index`, which starts at byte `offset` of the file.
+    pub(crate) fn at(self, index: usize, offset: usize) -> Error {
+        match self {
+            SegmentCause::MemorySmallerThanFile => Error::MemorySmallerThanFile { index, offset },
+            SegmentCause::OffsetOverflow => Error::SegmentOffsetOverflow { index, offset },
+            SegmentCause::OutOfBounds => Error::SegmentOutOfBounds { index, offset },
+            SegmentCause::VirtualAddressOverflow => Error::VirtualAddressOverflow { index, offset },
+        }
+    }
+}
+
+/// The end of a segment at `vaddr` of `memsz` bytes, rounded up to a page of `page_bytes`, or
+/// `None` when that end does not fit a `u64`.
+///
+/// Loopless so the proofs reach it. A segment it passes has a page range whose end is exact on
+/// that page size, never saturated.
+pub(crate) fn page_rounded_end(vaddr: u64, memsz: u64, page_bytes: PageBytes) -> Option<u64> {
+    vaddr
+        .checked_add(memsz)?
+        .checked_next_multiple_of(page_bytes.get())
 }
 
 pub(crate) fn u16le(b: &[u8], at: usize) -> u16 {

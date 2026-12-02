@@ -8,12 +8,12 @@ Expected to fail: `e.next <= len`.
 diff --git a/src/note.rs b/src/note.rs
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -187,9 +187,6 @@
-         .checked_add(descsz as usize)
-         .ok_or(NoteError::Truncated)?;
-     let next = align_up(desc_end, align).ok_or(NoteError::Truncated)?;
+@@ -190,9 +190,6 @@
+     let desc_start = align_up(name_end, align).ok_or(truncated)?;
+     let desc_end = desc_start.checked_add(descsz as usize).ok_or(truncated)?;
+     let next = align_up(desc_end, align).ok_or(truncated)?;
 -    if next > len {
--        return Err(NoteError::Truncated);
+-        return Err(truncated);
 -    }
      Ok(Extent {
          name_start,

@@ -27,7 +27,7 @@ fuzz_target!(|data: &[u8]| {
         let mut search = static_elf::NoteSearch::new(NOTE_OWNER, NOTE_TYPE);
         for seg in segs {
             let Ok(r) = seg.range(data.len()) else { break };
-            if search.segment(&data[r], seg.alignment).is_err() {
+            if search.segment(&data[r], seg.alignment()).is_err() {
                 break;
             }
         }
@@ -51,11 +51,15 @@ fuzz_target!(|data: &[u8]| {
         // Two common page sizes. 4 KiB is the usual one; 16 KiB is used on some
         // the aarch64 roadmap and the arithmetic differs (`div_ceil` then `saturating_mul`), so
         // fuzzing only the one we ship would prove the less interesting half.
-        let _ = seg.page_range(PageBytes::FOUR_KIBIBYTES);
+        // The parse refused an end that rounds past `u64::MAX` on its own page size, 4 KiB here,
+        // so that range ends on a page boundary rather than a saturated one.
+        let (first, end) = seg.page_range(PageBytes::FOUR_KIBIBYTES);
+        assert!(first <= end && end % PageBytes::FOUR_KIBIBYTES.get() == 0);
         let _ = seg.page_range(SIXTEEN_KIBIBYTES);
         // The tail the loader must zero: `memsz` beyond `data.len()` is `.bss`. Recomputed here
         // because a segment whose `memsz` is under its `filesz` would make this wrap, and the check
         // that forbids it is in `check_segment_bounds` rather than in this type.
-        let _ = seg.memory_bytes - seg.data.len() as u64;
+        let _ = seg.memory_bytes() - seg.data().len() as u64;
+        let _ = (seg.offset(), seg.alignment(), seg.flags(), seg.physical_address());
     }
 });

@@ -16,12 +16,27 @@ pub const WRITABLE: u32 = 2;
 pub const READABLE: u32 = 4;
 
 /// One `PT_LOAD` segment: what to map, where, and how.
+///
+/// Only a parse makes one, so every value it holds passed every check. Its fields are private
+/// behind accessors, so a later version can carry another header field without breaking a caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Segment<'a> {
+    pub(crate) virtual_address: u64,
+    pub(crate) physical_address: u64,
+    pub(crate) memory_bytes: u64,
+    pub(crate) flags: u32,
+    pub(crate) offset: u64,
+    pub(crate) alignment: u64,
+    pub(crate) data: &'a [u8],
+}
+
+impl<'a> Segment<'a> {
     /// `p_vaddr`: the virtual address the program wants this at. Its choice, and the loader
     /// honors it or refuses.
     #[doc(alias = "p_vaddr")]
-    pub virtual_address: u64,
+    pub const fn virtual_address(&self) -> u64 {
+        self.virtual_address
+    }
 
     /// `p_paddr`: where the segment wants to sit in physical memory, for a loader that places an
     /// image at fixed physical addresses (a firmware loader, a bootloader).
@@ -32,23 +47,46 @@ pub struct Segment<'a> {
     /// meets a kernel image, whose segments are linked high and loaded low with no fixed offset
     /// between the two. Nothing in the parse checks it.
     #[doc(alias = "p_paddr")]
-    pub physical_address: u64,
+    pub const fn physical_address(&self) -> u64 {
+        self.physical_address
+    }
 
-    /// `p_memsz`: how many bytes of **memory** it occupies. May exceed `data.len()`.
+    /// `p_memsz`: how many bytes of **memory** it occupies. May exceed `data().len()`.
     #[doc(alias = "p_memsz")]
-    pub memory_bytes: u64,
+    pub const fn memory_bytes(&self) -> u64 {
+        self.memory_bytes
+    }
 
     /// `p_flags`: [`READABLE`], [`WRITABLE`] and [`EXECUTABLE`], and any other bits the file set.
     #[doc(alias = "p_flags")]
-    pub flags: u32,
+    pub const fn flags(&self) -> u32 {
+        self.flags
+    }
 
-    /// The bytes from the file. `data.len()` is `p_filesz`, which can be less than
+    /// `p_offset`: where the segment's bytes start in the file, the start of
+    /// [`data`](Self::data).
+    ///
+    /// A loader that maps file pages rather than copying them checks
+    /// `virtual_address() % alignment() == offset() % alignment()` itself; the parse does not.
+    #[doc(alias = "p_offset")]
+    pub const fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// `p_align`: the alignment the file asks for, in bytes. 0 and 1 ask for none. Nothing in the
+    /// parse checks it.
+    #[doc(alias = "p_align")]
+    pub const fn alignment(&self) -> u64 {
+        self.alignment
+    }
+
+    /// The bytes from the file. `data().len()` is `p_filesz`, which can be less than
     /// [`memory_bytes`](Self::memory_bytes); the loader must zero the tail, which is `.bss`.
     #[doc(alias = "p_filesz")]
-    pub data: &'a [u8],
-}
+    pub const fn data(&self) -> &'a [u8] {
+        self.data
+    }
 
-impl Segment<'_> {
     /// Whether [`READABLE`] is set in [`flags`](Self::flags).
     pub fn is_readable(&self) -> bool {
         self.flags & READABLE != 0
@@ -64,12 +102,14 @@ impl Segment<'_> {
 
     /// The page-aligned range this segment touches: `[start, end)`, in pages of `page_bytes`.
     ///
-    /// An end past `u64::MAX` saturates there, so the range is never inverted.
+    /// The parse refused a segment whose end, rounded up to the page size it was given, overflows,
+    /// so on that page size the end is exact. On a larger page size an end past `u64::MAX`
+    /// saturates there, so the range is never inverted.
     pub fn page_range(&self, page_bytes: PageBytes) -> (u64, u64) {
         let page_bytes = page_bytes.get();
         let start = self.virtual_address & !(page_bytes - 1);
-        // Saturating: `Segment` is `pub`, so this must be panic-free on a hostile `memory_bytes`
-        // without `Elf::parse`'s overflow check. `PageBytes` rules out the zero and the non-power-of-two.
+        // Saturating: a segment parsed on one page size may be asked about a larger one, where its
+        // rounded end can pass `u64::MAX`. `PageBytes` rules out the zero and the non-power-of-two.
         let end = self
             .virtual_address
             .saturating_add(self.memory_bytes)

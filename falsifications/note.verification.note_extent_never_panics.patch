@@ -9,14 +9,12 @@ Expected to fail: the totality claim, as an arithmetic overflow on `name_start +
 diff --git a/src/note.rs b/src/note.rs
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -179,9 +179,7 @@
+@@ -186,7 +186,7 @@
      if name_start > len {
-         return Err(NoteError::Truncated);
+         return Err(truncated);
      }
--    let name_end = name_start
--        .checked_add(namesz as usize)
--        .ok_or(NoteError::Truncated)?;
+-    let name_end = name_start.checked_add(namesz as usize).ok_or(truncated)?;
 +    let name_end = name_start + namesz as usize;
-     let desc_start = align_up(name_end, align).ok_or(NoteError::Truncated)?;
-     let desc_end = desc_start
-         .checked_add(descsz as usize)
+     let desc_start = align_up(name_end, align).ok_or(truncated)?;
+     let desc_end = desc_start.checked_add(descsz as usize).ok_or(truncated)?;
+     let next = align_up(desc_end, align).ok_or(truncated)?;

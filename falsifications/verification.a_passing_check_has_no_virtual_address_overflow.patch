@@ -12,13 +12,13 @@ trusts this function.
 diff --git a/src/parse.rs b/src/parse.rs
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -316,10 +316,6 @@
+@@ -387,10 +387,6 @@
      // The virtual range must not overflow: `vaddr + memsz` feeds the entry check and `page_range`,
      // and a near-`u64::MAX` memsz would wrap them, a PANIC under the dev profile's overflow checks,
      // i.e. a crafted binary halting the loader that was handed it.
 -    vaddr
 -        .checked_add(memsz)
--        .ok_or(Error::VirtualAddressOverflow)?;
+-        .ok_or(SegmentCause::VirtualAddressOverflow)?;
 -
      Ok(end)
  }

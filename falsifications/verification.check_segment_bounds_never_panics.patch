@@ -11,14 +11,14 @@ crafted binary halting the loader rather than being refused by it.
 diff --git a/src/parse.rs b/src/parse.rs
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -306,9 +306,7 @@
+@@ -377,9 +377,7 @@
  
      // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
      // checked rather than trusted.
 -    let end = p_offset
 -        .checked_add(filesz)
--        .ok_or(Error::SegmentOutOfBounds)?;
+-        .ok_or(SegmentCause::OffsetOverflow)?;
 +    let end = p_offset + filesz;
      if end > file_len {
-         return Err(Error::SegmentOutOfBounds);
+         return Err(SegmentCause::OutOfBounds);
      }

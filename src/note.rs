@@ -11,8 +11,8 @@
 //! rule and the hostile cases.
 
 use super::{
-    EHDR_SIZE_BYTES, ELFCLASS64, ELFDATA2LSB, Elf, MAGIC, MAXIMUM_PHNUM, PHDR_SIZE_BYTES,
-    program_header_offset, u16le, u32le, u64le,
+    EHDR_SIZE_BYTES, ELFCLASS64, ELFDATA2LSB, Elf, Error, MAGIC, PHDR_SIZE_BYTES,
+    ProgramHeaderTable, program_header_offset, program_header_table, u32le, u64le,
 };
 
 /// `p_type` for a segment of notes.
@@ -21,64 +21,54 @@ pub(crate) const PT_NOTE: u32 = 4;
 /// The three header words.
 const NHDR_SIZE_BYTES: usize = 12;
 
-/// Why a note lookup refused the file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NoteError {
-    /// The first bytes are not a little-endian ELF64 header whose program header table lies inside
-    /// them. [`Elf::note`] never answers this for a file [`Elf::parse`] accepted.
-    NotReadable,
-    /// A `PT_NOTE` whose file range is not inside the file.
-    SegmentOutOfBounds,
-    /// A `PT_NOTE` whose `p_align` is not 0, 1, 4 or 8. The reader pads notes to 8 bytes under
-    /// `p_align` 8 and to 4 bytes under the other three, as the reader in Low Level Virtual
-    /// Machine (LLVM), the compiler toolkit behind Clang, does, which accepts 0 for Linux core
-    /// dumps and still accepts 1.
-    BadAlignment,
-    /// A note header, name or descriptor (with its padding) runs past the end of its segment.
-    Truncated,
-    /// The owner and type asked for appear more than once.
-    Duplicate,
-}
-
-impl core::fmt::Display for NoteError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            NoteError::NotReadable => "the file's header and program headers are not readable",
-            NoteError::SegmentOutOfBounds => "a note segment's file range is not inside the file",
-            NoteError::BadAlignment => "a note segment's alignment is not 0, 1, 4 or 8",
-            NoteError::Truncated => "a note runs past the end of its segment",
-            NoteError::Duplicate => "the owner and type asked for appear more than once",
-        })
-    }
-}
-
-impl core::error::Error for NoteError {}
-
 /// **Where one `PT_NOTE` lies in its file.**
+///
+/// Only [`NoteSegments`] makes one. Its fields are private behind accessors, so a later version can
+/// carry another header field without breaking a caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoteSegment {
-    /// `p_offset`: where the segment's bytes start in the file.
-    #[doc(alias = "p_offset")]
-    pub offset: u64,
-    /// `p_filesz`: how many bytes it has.
-    #[doc(alias = "p_filesz")]
-    pub bytes: u64,
-    /// `p_align`, which says how the notes inside are padded.
-    #[doc(alias = "p_align")]
-    pub alignment: u64,
+    pub(crate) offset: u64,
+    pub(crate) bytes: u64,
+    pub(crate) alignment: u64,
+    /// Which program header names the segment, counted from 0.
+    pub(crate) header_index: usize,
+    /// Where that program header starts in the file.
+    pub(crate) header_offset: usize,
 }
 
 impl NoteSegment {
-    /// The segment's bytes as a range of a file `file_len` long, or
-    /// [`NoteError::SegmentOutOfBounds`] if any of it lies past the end.
-    pub fn range(&self, file_len: usize) -> Result<core::ops::Range<usize>, NoteError> {
-        let start = usize::try_from(self.offset).map_err(|_| NoteError::SegmentOutOfBounds)?;
-        let size = usize::try_from(self.bytes).map_err(|_| NoteError::SegmentOutOfBounds)?;
-        let end = start
-            .checked_add(size)
-            .ok_or(NoteError::SegmentOutOfBounds)?;
+    /// `p_offset`: where the segment's bytes start in the file.
+    #[doc(alias = "p_offset")]
+    pub const fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// `p_filesz`: how many bytes it has.
+    #[doc(alias = "p_filesz")]
+    pub const fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// `p_align`, which says how the notes inside are padded.
+    #[doc(alias = "p_align")]
+    pub const fn alignment(&self) -> u64 {
+        self.alignment
+    }
+
+    /// The segment's bytes as a range of a file `file_len` long.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SegmentOffsetOverflow`] if the offset, the size or their sum does not fit a
+    /// `usize`, and [`Error::SegmentOutOfBounds`] if any of the range lies past the end.
+    pub fn range(&self, file_len: usize) -> Result<core::ops::Range<usize>, Error> {
+        let (index, offset) = (self.header_index, self.header_offset);
+        let overflow = Error::SegmentOffsetOverflow { index, offset };
+        let start = usize::try_from(self.offset).map_err(|_| overflow)?;
+        let size = usize::try_from(self.bytes).map_err(|_| overflow)?;
+        let end = start.checked_add(size).ok_or(overflow)?;
         if end > file_len {
-            return Err(NoteError::SegmentOutOfBounds);
+            return Err(Error::SegmentOutOfBounds { index, offset });
         }
         Ok(start..end)
     }
@@ -92,6 +82,8 @@ impl NoteSegment {
 /// for the bytes that are run.
 pub struct NoteSegments<'a> {
     table: &'a [u8],
+    /// Where `table` starts in the file.
+    phoff: usize,
     phentsize: usize,
     phnum: usize,
     next: usize,
@@ -100,29 +92,41 @@ pub struct NoteSegments<'a> {
 impl<'a> NoteSegments<'a> {
     /// Find the program header table in `head`, the first bytes of a file (all of it, or as much
     /// as the caller holds).
-    pub fn from_head(head: &'a [u8]) -> Result<Self, NoteError> {
-        if head.len() < EHDR_SIZE_BYTES
-            || head[0..4] != MAGIC
-            || head[4] != ELFCLASS64
-            || head[5] != ELFDATA2LSB
-        {
-            return Err(NoteError::NotReadable);
+    ///
+    /// # Errors
+    ///
+    /// A head too short to hold the header or the table is refused with the length it needs, so a
+    /// reader that streams a file can tell "read more" from "not an ELF file":
+    /// [`Error::TooSmall`] under 64 bytes, and [`Error::ProgramHeadersOutOfBounds`], whose
+    /// `needed_bytes` is where the table ends. The other refusals are
+    /// [`BadMagic`](Error::BadMagic), [`Not64Bit`](Error::Not64Bit),
+    /// [`NotLittleEndian`](Error::NotLittleEndian),
+    /// [`ProgramHeaderEntryTooSmall`](Error::ProgramHeaderEntryTooSmall),
+    /// [`TooManyProgramHeaders`](Error::TooManyProgramHeaders) and
+    /// [`ProgramHeadersOffsetOverflow`](Error::ProgramHeadersOffsetOverflow), each as
+    /// [`Elf::parse`] answers it.
+    pub fn from_head(head: &'a [u8]) -> Result<Self, Error> {
+        if head.len() < EHDR_SIZE_BYTES {
+            return Err(Error::TooSmall);
         }
-        let phoff = usize::try_from(u64le(head, 32)).map_err(|_| NoteError::NotReadable)?;
-        let phentsize = u16le(head, 54) as usize;
-        let phnum = u16le(head, 56) as usize;
-        if phentsize < PHDR_SIZE_BYTES || phnum > MAXIMUM_PHNUM {
-            return Err(NoteError::NotReadable);
+        if head[0..4] != MAGIC {
+            return Err(Error::BadMagic);
         }
-        // `phnum <= 64` and `phentsize <= u16::MAX`, so the product cannot wrap; the sum can.
-        let end = phoff
-            .checked_add(phnum * phentsize)
-            .ok_or(NoteError::NotReadable)?;
-        if end > head.len() {
-            return Err(NoteError::NotReadable);
+        if head[4] != ELFCLASS64 {
+            return Err(Error::Not64Bit);
         }
+        if head[5] != ELFDATA2LSB {
+            return Err(Error::NotLittleEndian);
+        }
+        let ProgramHeaderTable {
+            phoff,
+            phentsize,
+            phnum,
+            end,
+        } = program_header_table(head)?;
         Ok(Self {
             table: &head[phoff..end],
+            phoff,
             phentsize,
             phnum,
             next: 0,
@@ -137,12 +141,16 @@ impl Iterator for NoteSegments<'_> {
         while self.next < self.phnum {
             let off = program_header_offset(0, self.next, self.phentsize, self.table.len())?;
             let ph = &self.table[off..off + PHDR_SIZE_BYTES];
+            let header_index = self.next;
             self.next += 1;
             if u32le(ph, 0) == PT_NOTE {
                 return Some(NoteSegment {
                     offset: u64le(ph, 8),
                     bytes: u64le(ph, 32),
                     alignment: u64le(ph, 48),
+                    header_index,
+                    // `from_head` checked that the table ends inside the head, so this cannot wrap.
+                    header_offset: self.phoff + off,
                 });
             }
         }
@@ -172,23 +180,18 @@ fn note_extent(
     namesz: u32,
     descsz: u32,
     align: usize,
-) -> Result<Extent, NoteError> {
-    let name_start = at
-        .checked_add(NHDR_SIZE_BYTES)
-        .ok_or(NoteError::Truncated)?;
+) -> Result<Extent, Error> {
+    let truncated = Error::Truncated { offset: at };
+    let name_start = at.checked_add(NHDR_SIZE_BYTES).ok_or(truncated)?;
     if name_start > len {
-        return Err(NoteError::Truncated);
+        return Err(truncated);
     }
-    let name_end = name_start
-        .checked_add(namesz as usize)
-        .ok_or(NoteError::Truncated)?;
-    let desc_start = align_up(name_end, align).ok_or(NoteError::Truncated)?;
-    let desc_end = desc_start
-        .checked_add(descsz as usize)
-        .ok_or(NoteError::Truncated)?;
-    let next = align_up(desc_end, align).ok_or(NoteError::Truncated)?;
+    let name_end = name_start.checked_add(namesz as usize).ok_or(truncated)?;
+    let desc_start = align_up(name_end, align).ok_or(truncated)?;
+    let desc_end = desc_start.checked_add(descsz as usize).ok_or(truncated)?;
+    let next = align_up(desc_end, align).ok_or(truncated)?;
     if next > len {
-        return Err(NoteError::Truncated);
+        return Err(truncated);
     }
     Ok(Extent {
         name_start,
@@ -209,11 +212,11 @@ fn align_up(x: usize, align: usize) -> Option<usize> {
 /// for ELF64, toolchains write 4 except under `p_align` 8. LLVM accepts `p_align` 0, 1, 4 and 8 for
 /// any segment and pads to the larger of `p_align` and 4, so 0 and 1 read as 4-byte padding there
 /// and here.
-fn padding(p_align: u64) -> Result<usize, NoteError> {
+fn padding(p_align: u64) -> Result<usize, Error> {
     match p_align {
         0 | 1 | 4 => Ok(4),
         8 => Ok(8),
-        _ => Err(NoteError::BadAlignment),
+        _ => Err(Error::BadAlignment { alignment: p_align }),
     }
 }
 
@@ -227,12 +230,12 @@ fn find_in_segment<'a>(
     owner: &[u8],
     kind: u32,
     mut seen: bool,
-) -> Result<Option<&'a [u8]>, NoteError> {
+) -> Result<Option<&'a [u8]>, Error> {
     let mut found = None;
     let mut at = 0;
     while at < seg.len() {
         if seg.len() - at < NHDR_SIZE_BYTES {
-            return Err(NoteError::Truncated);
+            return Err(Error::Truncated { offset: at });
         }
         let namesz = u32le(seg, at);
         let descsz = u32le(seg, at + 4);
@@ -246,7 +249,7 @@ fn find_in_segment<'a>(
             && &name[..owner.len()] == owner
         {
             if seen {
-                return Err(NoteError::Duplicate);
+                return Err(Error::Duplicate { offset: at });
             }
             seen = true;
             found = Some(&seg[e.desc_start..e.desc_end]);
@@ -280,11 +283,17 @@ impl<'o> NoteSearch<'o> {
     /// Walk one whole segment, whose header gave `alignment` as its `p_align`. The descriptor if
     /// this segment holds the note, `None` if it does not, and a refusal if the segment is
     /// malformed or holds a second copy of a note already found, here or in an earlier segment.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadAlignment`] for an `alignment` other than 0, 1, 4 or 8,
+    /// [`Error::Truncated`] for a note that runs past the end of `seg`, and
+    /// [`Error::Duplicate`] for a second copy. Each `offset` is a place in `seg`.
     pub fn segment<'s>(
         &mut self,
         seg: &'s [u8],
         alignment: u64,
-    ) -> Result<Option<&'s [u8]>, NoteError> {
+    ) -> Result<Option<&'s [u8]>, Error> {
         let found = find_in_segment(seg, padding(alignment)?, self.owner, self.kind, self.seen)?;
         self.seen |= found.is_some();
         Ok(found)
@@ -301,14 +310,19 @@ impl<'a> Elf<'a> {
     /// says, so the ambiguity is refused rather than resolved.
     ///
     /// The parse does not check `PT_NOTE` segments, so a parsed file whose note segment runs past
-    /// its end gets [`NoteError::SegmentOutOfBounds`] here.
-    pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, NoteError> {
+    /// its end gets [`Error::SegmentOutOfBounds`] here.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`NoteSegment::range`] and [`NoteSearch::segment`]. The header refusals of
+    /// [`NoteSegments::from_head`] cannot arise for a file the parse accepted.
+    pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, Error> {
         let bytes: &'a [u8] = self.bytes;
         let mut search = NoteSearch::new(owner, kind);
         let mut found = None;
         for seg in NoteSegments::from_head(bytes)? {
             let range = seg.range(bytes.len())?;
-            if let Some(desc) = search.segment(&bytes[range], seg.alignment)? {
+            if let Some(desc) = search.segment(&bytes[range], seg.alignment())? {
                 found = Some(desc);
             }
         }
@@ -440,13 +454,13 @@ mod tests {
 
     /// The streaming path: the headers from the first bytes, each segment read on its own, one
     /// search across them. It must answer what [`Elf::note`] answers, including the refusal.
-    fn streamed(bytes: &[u8]) -> Result<Option<Vec<u8>>, NoteError> {
+    fn streamed(bytes: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         let mut search = NoteSearch::new(b"Test", 1);
         let mut found = None;
         for seg in NoteSegments::from_head(bytes)? {
             let r = seg.range(bytes.len())?;
             let copy = bytes[r].to_vec();
-            if let Some(d) = search.segment(&copy, seg.alignment)? {
+            if let Some(d) = search.segment(&copy, seg.alignment())? {
                 found = Some(d.to_vec());
             }
         }
@@ -472,19 +486,32 @@ mod tests {
     }
 
     #[test]
-    fn a_head_that_does_not_hold_the_header_table_is_not_readable() {
+    fn a_head_that_does_not_hold_the_header_table_says_how_long_it_must_be() {
         let bytes = image(&[(4, note(b"Test", 1, b"a"))]);
         let table_end = 64 + 2 * 56;
         assert!(NoteSegments::from_head(&bytes[..table_end]).is_ok());
         assert_eq!(
             NoteSegments::from_head(&bytes[..table_end - 1]).err(),
-            Some(NoteError::NotReadable)
+            Some(Error::ProgramHeadersOutOfBounds {
+                needed_bytes: table_end
+            })
         );
         let mut not_elf = bytes.clone();
         not_elf[0] = 0;
         assert_eq!(
             NoteSegments::from_head(&not_elf).err(),
-            Some(NoteError::NotReadable)
+            Some(Error::BadMagic)
+        );
+    }
+
+    /// A table offset whose end does not fit a `usize` is not a head to read further into.
+    #[test]
+    fn a_table_end_that_overflows_is_refused_apart_from_a_short_head() {
+        let mut head = head_with_table(2, 1, 56, 1, 56);
+        head[32..40].copy_from_slice(&(u64::MAX - 8).to_le_bytes());
+        assert_eq!(
+            NoteSegments::from_head(&head).err(),
+            Some(Error::ProgramHeadersOffsetOverflow)
         );
     }
 
@@ -499,15 +526,17 @@ mod tests {
         let mut seg = note(b"Test", 1, b"a");
         seg.extend(note(b"Test", 1, b"b"));
         let bytes = image(&[(4, seg)]);
+        // The first note is 12 header bytes, "Test\0" padded to 8, and one descriptor byte
+        // padded to 4: the second starts at 24.
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::Duplicate)
+            Err(Error::Duplicate { offset: 24 })
         );
 
         let bytes = image(&[(4, note(b"Test", 1, b"a")), (4, note(b"Test", 1, b"b"))]);
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::Duplicate)
+            Err(Error::Duplicate { offset: 0 })
         );
     }
 
@@ -518,7 +547,7 @@ mod tests {
         let bytes = image(&[(4, seg)]);
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::Truncated)
+            Err(Error::Truncated { offset: 0 })
         );
     }
 
@@ -529,7 +558,7 @@ mod tests {
         let bytes = image(&[(4, seg)]);
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::Truncated)
+            Err(Error::Truncated { offset: 0 })
         );
     }
 
@@ -538,9 +567,10 @@ mod tests {
         let mut seg = note(b"Test", 1, b"abcd");
         seg.extend_from_slice(&[0; 8]);
         let bytes = image(&[(4, seg)]);
+        // The whole note takes 24 bytes, so the eight that follow are where the cut header starts.
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::Truncated)
+            Err(Error::Truncated { offset: 24 })
         );
     }
 
@@ -572,19 +602,42 @@ mod tests {
         let bytes = image(&[(16, note(b"Test", 1, b"a"))]);
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::BadAlignment)
+            Err(Error::BadAlignment { alignment: 16 })
         );
     }
 
     #[test]
     fn a_note_segment_outside_the_file_is_refused() {
-        let mut bytes = image(&[(4, note(b"Test", 1, b"a"))]);
         let ph = 64 + 56;
+        let mut bytes = image(&[(4, note(b"Test", 1, b"a"))]);
+        let past_the_end = bytes.len() as u64;
+        bytes[ph + 8..ph + 16].copy_from_slice(&past_the_end.to_le_bytes());
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::SegmentOutOfBounds {
+                index: 1,
+                offset: ph
+            })
+        );
         bytes[ph + 8..ph + 16].copy_from_slice(&(u64::MAX - 2).to_le_bytes());
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
-            Err(NoteError::SegmentOutOfBounds)
+            Err(Error::SegmentOffsetOverflow {
+                index: 1,
+                offset: ph
+            })
         );
+    }
+
+    /// A note segment keeps its header's three fields, read back through its accessors.
+    #[test]
+    fn a_note_segment_reads_back_its_header() {
+        let bytes = image(&[(8, note(b"Test", 1, b"a"))]);
+        let seg = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        assert_eq!(seg.alignment(), 8);
+        assert_eq!(seg.bytes(), 24);
+        assert_eq!(seg.range(bytes.len()).unwrap().len(), 24);
+        assert_eq!(seg.offset() as usize + 24, bytes.len());
     }
 
     #[test]
@@ -613,19 +666,19 @@ mod tests {
         assert!(NoteSegments::from_head(&head_with_table(2, 1, 56, 1, 56)).is_ok());
         assert_eq!(
             NoteSegments::from_head(&head_with_table(1, 1, 56, 1, 56)).err(),
-            Some(NoteError::NotReadable),
+            Some(Error::Not64Bit),
             "32-bit class"
         );
         assert_eq!(
             NoteSegments::from_head(&head_with_table(2, 2, 56, 1, 56)).err(),
-            Some(NoteError::NotReadable),
+            Some(Error::NotLittleEndian),
             "big-endian data"
         );
         let mut bad_magic = head_with_table(2, 1, 56, 1, 56);
         bad_magic[3] = b'G';
         assert_eq!(
             NoteSegments::from_head(&bad_magic).err(),
-            Some(NoteError::NotReadable)
+            Some(Error::BadMagic)
         );
     }
 
@@ -638,7 +691,7 @@ mod tests {
         for cut in 0..64 {
             assert_eq!(
                 NoteSegments::from_head(&full[..cut]).err(),
-                Some(NoteError::NotReadable),
+                Some(Error::TooSmall),
                 "{cut} bytes"
             );
         }
@@ -650,7 +703,7 @@ mod tests {
     fn a_program_header_entry_smaller_than_a_header_is_refused() {
         assert_eq!(
             NoteSegments::from_head(&head_with_table(2, 1, 55, 1, 200)).err(),
-            Some(NoteError::NotReadable)
+            Some(Error::ProgramHeaderEntryTooSmall { entry_bytes: 55 })
         );
         assert!(NoteSegments::from_head(&head_with_table(2, 1, 56, 1, 200)).is_ok());
         assert!(NoteSegments::from_head(&head_with_table(2, 1, 64, 1, 200)).is_ok());
@@ -668,7 +721,7 @@ mod tests {
         );
         assert_eq!(
             NoteSegments::from_head(&head_with_table(2, 1, 56, 65, 65 * 56)).err(),
-            Some(NoteError::NotReadable)
+            Some(Error::TooManyProgramHeaders { count: 65 })
         );
     }
 
@@ -679,7 +732,7 @@ mod tests {
         assert!(note_extent(12, 0, 0, 0, 4).is_ok());
         assert_eq!(
             note_extent(11, 0, 0, 0, 4),
-            Err(NoteError::Truncated),
+            Err(Error::Truncated { offset: 0 }),
             "one byte short of the header"
         );
         let bytes = image(&[(4, vec![0u8; 12])]);
