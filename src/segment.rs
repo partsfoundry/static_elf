@@ -102,7 +102,7 @@ impl<'a> Segment<'a> {
 
     /// The page-aligned range of virtual addresses this segment touches, in pages of
     /// `page_bytes`: `start` is the first page's address and `end` the address just past the last
-    /// page. The parse refused a segment of no bytes, so the range holds at least one page.
+    /// page. The parse refused a segment of no memory, so the range holds at least one page.
     ///
     /// The parse refused a segment whose end, rounded up to the page size it was given, overflows,
     /// so on that page size the end is exact. On a larger page size an end past `u64::MAX`

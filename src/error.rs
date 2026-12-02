@@ -136,8 +136,8 @@ pub enum Error {
         /// Where that program header starts in the file.
         offset: usize,
     },
-    /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no bytes, which maps nothing. OpenBSD's `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger
-    /// than `p_memsz`.
+    /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no memory, which maps nothing. OpenBSD's
+    /// `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger than `p_memsz`.
     #[non_exhaustive]
     EmptySegment {
         /// The program header that names the segment, counted from 0.
