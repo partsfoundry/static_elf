@@ -358,7 +358,7 @@ impl<'a> Elf<'a> {
     pub fn segments(&self) -> Segments<'a> {
         Segments {
             elf: *self,
-            next: 0,
+            indices: 0..self.phnum,
         }
     }
 
@@ -383,7 +383,8 @@ impl<'a> Elf<'a> {
 #[must_use = "iterators do nothing unless used"]
 pub struct Segments<'a> {
     elf: Elf<'a>,
-    next: usize,
+    /// The headers not yet looked at.
+    indices: core::ops::Range<usize>,
 }
 
 impl core::fmt::Debug for Segments<'_> {
@@ -391,7 +392,7 @@ impl core::fmt::Debug for Segments<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Segments")
             .field("program_headers", &self.elf.phnum)
-            .field("next", &self.next)
+            .field("next", &self.indices.start)
             .finish()
     }
 }
@@ -403,14 +404,8 @@ impl<'a> Iterator for Segments<'a> {
         // `parse` validated every header, so `segment_at` has no error to discard here; a check
         // dropped from `validate` would make a segment vanish from this iterator, which the tests
         // that count segments catch.
-        while self.next < self.elf.phnum {
-            let i = self.next;
-            self.next += 1;
-            if let Some(segment) = self.elf.segment_at(i).ok().flatten() {
-                return Some(segment);
-            }
-        }
-        None
+        let elf = self.elf;
+        self.indices.find_map(|i| elf.segment_at(i).ok().flatten())
     }
 }
 

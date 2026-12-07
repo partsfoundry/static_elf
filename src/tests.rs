@@ -928,3 +928,45 @@ fn segments_outlive_the_elf_that_made_them() {
     assert_eq!(segments.clone().count(), 2);
     assert_eq!(segments.count(), 2);
 }
+
+/// The exact text of each `Debug`, so a changed field or an emptied body shows.
+#[test]
+fn debug_text_of_the_iterators_is_exact() {
+    use std::format;
+    let bytes = good();
+    let elf = Elf::parse(&bytes).expect("parses");
+    let mut segments = elf.segments();
+    assert_eq!(
+        format!("{segments:?}"),
+        "Segments { program_headers: 2, next: 0 }"
+    );
+    assert!(segments.next().is_some());
+    assert_eq!(
+        format!("{segments:?}"),
+        "Segments { program_headers: 2, next: 1 }"
+    );
+    let mut headers = elf.program_headers();
+    assert!(headers.next().is_some());
+    assert_eq!(
+        format!("{headers:?}"),
+        "ProgramHeaders { program_headers: 2, next: 1 }"
+    );
+    let notes = NoteSegments::from_head(&bytes).expect("a table");
+    assert_eq!(
+        format!("{notes:?}"),
+        "NoteSegments { table_offset: 64, entry_bytes: 56, entries: 2, next: 0 }"
+    );
+}
+
+/// The physical address and the alignment of a header read back as the file wrote them.
+#[test]
+fn a_program_header_reads_back_its_physical_address_and_alignment() {
+    let bytes = Builder::new()
+        .seg_at_paddr(READABLE | EXECUTABLE, 0x40_0000, 0x8000, &[0xaa; 16], 16)
+        .note_segment(8, &[0; 16])
+        .build();
+    let elf = Elf::parse(&bytes).expect("parses");
+    let mut headers = elf.program_headers();
+    assert_eq!(headers.next().expect("load").physical_address(), 0x8000);
+    assert_eq!(headers.next().expect("note").alignment(), 8);
+}
