@@ -167,6 +167,7 @@ impl<'a> Elf<'a> {
     ///
     /// # fn check(bytes: &[u8]) -> Result<(), Error> {
     /// // A loader that maps 16 KiB pages asks the overlap check to round to them.
+    /// // `PageBytes::new` refuses a size that is not a power of two; any `Error` stands in here.
     /// let pages = PageBytes::new(16384).ok_or(Error::TooSmall)?;
     /// let elf = Elf::parse_with(bytes, MACHINE_X86_64, pages)?;
     /// # let _ = elf;
@@ -338,6 +339,7 @@ impl<'a> Elf<'a> {
     }
 
     /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    #[must_use]
     pub fn entry(&self) -> u64 {
         self.entry
     }
@@ -497,7 +499,7 @@ impl ProgramHeader {
         self.flags
     }
 
-    /// `p_offset`: where the header's bytes start in the file.
+    /// `p_offset`: where the bytes the header describes start in the file.
     #[doc(alias = "p_offset")]
     #[must_use]
     pub const fn offset(&self) -> u64 {
@@ -518,7 +520,7 @@ impl ProgramHeader {
         self.physical_address
     }
 
-    /// `p_filesz`: how many bytes the header has in the file.
+    /// `p_filesz`: how many bytes the header describes in the file.
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn file_bytes(&self) -> u64 {

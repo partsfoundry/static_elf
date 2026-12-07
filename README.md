@@ -36,7 +36,7 @@ for segment in elf.segments() {
 
 `Elf::program_headers` yields every program header, among them the `PT_TLS` template and the
 `PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checked
-`PT_LOAD` headers only, so those hold the raw fields.
+`PT_LOAD` headers only, so the other headers hold the raw fields the file wrote.
 
 `Elf::parse` accepts this build's own machine (`NATIVE_MACHINE`). `Elf::parse_for_machine` names
 another one, and `Elf::parse_with` also names the page size the overlap check rounds to.
