@@ -105,7 +105,8 @@ pub struct NoteSegments<'a> {
     phoff: usize,
     phentsize: usize,
     phnum: usize,
-    next: usize,
+    /// The headers not yet looked at.
+    indices: core::ops::Range<usize>,
 }
 
 impl core::fmt::Debug for NoteSegments<'_> {
@@ -115,7 +116,7 @@ impl core::fmt::Debug for NoteSegments<'_> {
             .field("table_offset", &self.phoff)
             .field("entry_bytes", &self.phentsize)
             .field("entries", &self.phnum)
-            .field("next", &self.next)
+            .field("next", &self.indices.start)
             .finish()
     }
 }
@@ -160,7 +161,7 @@ impl<'a> NoteSegments<'a> {
             phoff,
             phentsize,
             phnum,
-            next: 0,
+            indices: 0..phnum,
         })
     }
 }
@@ -169,17 +170,15 @@ impl Iterator for NoteSegments<'_> {
     type Item = NoteSegment;
 
     fn next(&mut self) -> Option<NoteSegment> {
-        while self.next < self.phnum {
-            let off = program_header_offset(0, self.next, self.phentsize, self.table.len())?;
+        for index in &mut self.indices {
+            let off = program_header_offset(0, index, self.phentsize, self.table.len())?;
             let ph = &self.table[off..off + PHDR_SIZE_BYTES];
-            let header_index = self.next;
-            self.next += 1;
             if u32le(ph, 0) == PT_NOTE {
                 return Some(NoteSegment {
                     offset: u64le(ph, 8),
                     bytes: u64le(ph, 32),
                     alignment: u64le(ph, 48),
-                    header_index,
+                    header_index: index,
                     // `from_head` checked that the table ends inside the head, so this cannot wrap.
                     header_offset: self.phoff + off,
                 });
