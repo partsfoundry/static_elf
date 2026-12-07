@@ -373,7 +373,7 @@ impl<'a> Elf<'a> {
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         ProgramHeaders {
             elf: *self,
-            next: 0,
+            indices: 0..self.phnum,
         }
     }
 }
@@ -416,7 +416,8 @@ impl<'a> Iterator for Segments<'a> {
 #[must_use = "iterators do nothing unless used"]
 pub struct ProgramHeaders<'a> {
     elf: Elf<'a>,
-    next: usize,
+    /// The headers not yet looked at.
+    indices: core::ops::Range<usize>,
 }
 
 impl core::fmt::Debug for ProgramHeaders<'_> {
@@ -424,7 +425,7 @@ impl core::fmt::Debug for ProgramHeaders<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ProgramHeaders")
             .field("program_headers", &self.elf.phnum)
-            .field("next", &self.next)
+            .field("next", &self.indices.start)
             .finish()
     }
 }
@@ -433,11 +434,7 @@ impl Iterator for ProgramHeaders<'_> {
     type Item = ProgramHeader;
 
     fn next(&mut self) -> Option<ProgramHeader> {
-        if self.next >= self.elf.phnum {
-            return None;
-        }
-        let i = self.next;
-        self.next += 1;
+        let i = self.indices.next()?;
         let elf = &self.elf;
         // The table was checked to lie inside the file, so the offset is always found.
         let offset = program_header_offset(elf.phoff, i, elf.phentsize, elf.table_end)?;
