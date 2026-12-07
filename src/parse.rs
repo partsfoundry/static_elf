@@ -74,7 +74,7 @@ pub(crate) const MAXIMUM_PHNUM: usize = 64;
 /// // Equal here; a program loader maps at the virtual one, a boot loader places at the other.
 /// assert_eq!(seg.physical_address(), seg.virtual_address());
 /// ```
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
     entry: u64,
@@ -82,6 +82,17 @@ pub struct Elf<'a> {
     phnum: usize,
     phentsize: usize,
     table_end: usize,
+}
+
+impl core::fmt::Debug for Elf<'_> {
+    /// Prints the length of the file and its entry point, never the file's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Elf")
+            .field("file_bytes", &self.bytes.len())
+            .field("entry", &self.entry)
+            .field("program_headers", &self.phnum)
+            .finish()
+    }
 }
 
 impl<'a> Elf<'a> {
@@ -121,6 +132,19 @@ impl<'a> Elf<'a> {
     /// # Errors
     ///
     /// The variants [`parse`](Self::parse) returns.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use static_elf::{Elf, Error, MACHINE_AARCH64};
+    ///
+    /// # fn check(bytes: &[u8]) -> Result<(), Error> {
+    /// // A packager on any host validates a program for an aarch64 target.
+    /// let elf = Elf::parse_for_machine(bytes, MACHINE_AARCH64)?;
+    /// # let _ = elf;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn parse_for_machine(bytes: &'a [u8], machine: u16) -> Result<Self, Error> {
         Self::parse_with(bytes, machine, PageBytes::FOUR_KIBIBYTES)
     }
@@ -135,6 +159,21 @@ impl<'a> Elf<'a> {
     /// # Errors
     ///
     /// The variants [`parse`](Self::parse) returns.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use static_elf::{Elf, Error, MACHINE_X86_64, PageBytes};
+    ///
+    /// # fn check(bytes: &[u8]) -> Result<(), Error> {
+    /// // A loader that maps 16 KiB pages asks the overlap check to round to them.
+    /// // `PageBytes::new` refuses a size that is not a power of two; any `Error` stands in here.
+    /// let pages = PageBytes::new(16384).ok_or(Error::TooSmall)?;
+    /// let elf = Elf::parse_with(bytes, MACHINE_X86_64, pages)?;
+    /// # let _ = elf;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn parse_with(bytes: &'a [u8], machine: u16, page_bytes: PageBytes) -> Result<Self, Error> {
         if bytes.len() < EHDR_SIZE_BYTES {
             return Err(Error::TooSmall);
@@ -300,16 +339,206 @@ impl<'a> Elf<'a> {
     }
 
     /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    #[must_use]
     pub fn entry(&self) -> u64 {
         self.entry
     }
 
     /// The segments to map, in file order.
-    pub fn segments(&self) -> impl Iterator<Item = Segment<'a>> + '_ {
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use static_elf::{Elf, Error};
+    /// # fn count(bytes: &[u8]) -> Result<usize, Error> {
+    /// let elf = Elf::parse(bytes)?;
+    /// # Ok(
+    /// elf.segments().filter(|segment| segment.is_writable()).count()
+    /// # )
+    /// # }
+    /// ```
+    pub fn segments(&self) -> Segments<'a> {
+        Segments {
+            elf: *self,
+            indices: 0..self.phnum,
+        }
+    }
+
+    /// Every program header in file order, whatever its type: the `PT_LOAD` segments
+    /// [`segments`](Self::segments) yields, and also a `PT_TLS` or a `PT_GNU_STACK`, which a
+    /// loader that sets up thread-local storage or the stack reads.
+    ///
+    /// Only the `PT_LOAD` headers are checked, so a header of another type reports the raw fields
+    /// the file holds, and none of it has been checked against the file's length.
+    pub fn program_headers(&self) -> ProgramHeaders<'a> {
+        ProgramHeaders {
+            elf: *self,
+            next: 0,
+        }
+    }
+}
+
+/// The `PT_LOAD` segments of an [`Elf`], in file order: what [`Elf::segments`] returns.
+///
+/// It borrows the file alone, not the [`Elf`] that made it, so it can sit in a struct field.
+#[derive(Clone)]
+#[must_use = "iterators do nothing unless used"]
+pub struct Segments<'a> {
+    elf: Elf<'a>,
+    /// The headers not yet looked at.
+    indices: core::ops::Range<usize>,
+}
+
+impl core::fmt::Debug for Segments<'_> {
+    /// Prints how far the walk has come, never the file's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Segments")
+            .field("program_headers", &self.elf.phnum)
+            .field("next", &self.indices.start)
+            .finish()
+    }
+}
+
+impl<'a> Iterator for Segments<'a> {
+    type Item = Segment<'a>;
+
+    fn next(&mut self) -> Option<Segment<'a>> {
         // `parse` validated every header, so `segment_at` has no error to discard here; a check
         // dropped from `validate` would make a segment vanish from this iterator, which the tests
         // that count segments catch.
-        (0..self.phnum).filter_map(|i| self.segment_at(i).ok().flatten())
+        let elf = self.elf;
+        self.indices.find_map(|i| elf.segment_at(i).ok().flatten())
+    }
+}
+
+/// Every program header of an [`Elf`], in file order: what [`Elf::program_headers`] returns.
+#[derive(Clone)]
+#[must_use = "iterators do nothing unless used"]
+pub struct ProgramHeaders<'a> {
+    elf: Elf<'a>,
+    next: usize,
+}
+
+impl core::fmt::Debug for ProgramHeaders<'_> {
+    /// Prints how far the walk has come, never the file's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProgramHeaders")
+            .field("program_headers", &self.elf.phnum)
+            .field("next", &self.next)
+            .finish()
+    }
+}
+
+impl Iterator for ProgramHeaders<'_> {
+    type Item = ProgramHeader;
+
+    fn next(&mut self) -> Option<ProgramHeader> {
+        if self.next >= self.elf.phnum {
+            return None;
+        }
+        let i = self.next;
+        self.next += 1;
+        let elf = &self.elf;
+        // The table was checked to lie inside the file, so the offset is always found.
+        let offset = program_header_offset(elf.phoff, i, elf.phentsize, elf.table_end)?;
+        let ph = &elf.bytes[offset..offset + PHDR_SIZE_BYTES];
+        Some(ProgramHeader {
+            kind: u32le(ph, 0),
+            flags: u32le(ph, 4),
+            offset: u64le(ph, 8),
+            virtual_address: u64le(ph, 16),
+            physical_address: u64le(ph, 24),
+            file_bytes: u64le(ph, 32),
+            memory_bytes: u64le(ph, 40),
+            alignment: u64le(ph, 48),
+        })
+    }
+}
+
+/// One program header exactly as the file holds it, whatever its type.
+///
+/// [`Elf::program_headers`] yields one for every header, among them the ones a loader acts on
+/// besides `PT_LOAD`: `PT_TLS` and `PT_GNU_STACK`. The parse checked a `PT_LOAD` header and no
+/// other, so a value here is the raw field, and a header of another type may name bytes past the
+/// end of the file. Its fields are private behind accessors, so a later version can carry more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramHeader {
+    kind: u32,
+    flags: u32,
+    offset: u64,
+    virtual_address: u64,
+    physical_address: u64,
+    file_bytes: u64,
+    memory_bytes: u64,
+    alignment: u64,
+}
+
+impl ProgramHeader {
+    /// `p_type` of a loadable segment, the headers [`Elf::segments`] yields.
+    pub const LOAD: u32 = PT_LOAD;
+    /// `p_type` of the notes. [`NoteSegments`] lists these.
+    pub const NOTE: u32 = crate::note::PT_NOTE;
+    /// `p_type` of the thread-local storage template.
+    pub const TLS: u32 = 7;
+    /// `p_type` of the stack's permissions: its [`flags`](Self::flags) say whether the stack may
+    /// execute.
+    pub const GNU_STACK: u32 = 0x6474_e551;
+
+    /// `p_type`: what the header describes. Compare it with [`LOAD`](Self::LOAD),
+    /// [`NOTE`](Self::NOTE), [`TLS`](Self::TLS) and [`GNU_STACK`](Self::GNU_STACK).
+    #[doc(alias = "p_type")]
+    #[must_use]
+    pub const fn kind(&self) -> u32 {
+        self.kind
+    }
+
+    /// `p_flags`, as [`Segment::flags`] reads it.
+    #[doc(alias = "p_flags")]
+    #[must_use]
+    pub const fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    /// `p_offset`: where the bytes the header describes start in the file.
+    #[doc(alias = "p_offset")]
+    #[must_use]
+    pub const fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// `p_vaddr`.
+    #[doc(alias = "p_vaddr")]
+    #[must_use]
+    pub const fn virtual_address(&self) -> u64 {
+        self.virtual_address
+    }
+
+    /// `p_paddr`.
+    #[doc(alias = "p_paddr")]
+    #[must_use]
+    pub const fn physical_address(&self) -> u64 {
+        self.physical_address
+    }
+
+    /// `p_filesz`: how many bytes the header describes in the file.
+    #[doc(alias = "p_filesz")]
+    #[must_use]
+    pub const fn file_bytes(&self) -> u64 {
+        self.file_bytes
+    }
+
+    /// `p_memsz`: how many bytes it occupies in memory.
+    #[doc(alias = "p_memsz")]
+    #[must_use]
+    pub const fn memory_bytes(&self) -> u64 {
+        self.memory_bytes
+    }
+
+    /// `p_align`.
+    #[doc(alias = "p_align")]
+    #[must_use]
+    pub const fn alignment(&self) -> u64 {
+        self.alignment
     }
 }
 

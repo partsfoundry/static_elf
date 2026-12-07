@@ -840,3 +840,133 @@ fn a_refusal_counts_offsets_in_the_files_own_entry_size() {
         })
     );
 }
+
+/// `{:?}` of a parsed file and of what it yields prints lengths, never the file's bytes.
+#[test]
+fn debug_output_names_lengths_and_not_bytes() {
+    extern crate std;
+    use std::format;
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 300], 300)
+        .note_segment(4, &[0xcc; 300])
+        .build();
+    let elf = Elf::parse(&bytes).expect("parses");
+    let segment = elf.segments().next().expect("one segment");
+    for text in [
+        format!("{elf:?}"),
+        format!("{segment:?}"),
+        format!("{:?}", elf.segments()),
+        format!("{:?}", elf.program_headers()),
+        format!("{:?}", NoteSegments::from_head(&bytes).expect("a table")),
+    ] {
+        assert!(text.len() < 250, "{text}");
+        assert!(!text.contains("170, 170"), "no byte of the file: {text}");
+    }
+    assert!(format!("{elf:?}").contains("file_bytes: "));
+    assert!(format!("{segment:?}").contains("file_bytes: 300"));
+}
+
+/// `NoteSegments` and `NoteSearch` copy, so a caller can hold a place and go back to it.
+#[test]
+fn the_note_iterators_clone() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .note_segment(4, &[0; 16])
+        .build();
+    let mut notes = NoteSegments::from_head(&bytes).expect("a table");
+    let saved = notes.clone();
+    assert!(notes.next().is_some());
+    assert_eq!(saved.count(), 1);
+    let search = NoteSearch::new(b"GNU", 3);
+    assert_eq!(
+        std::format!("{:?}", search.clone()),
+        std::format!("{search:?}")
+    );
+}
+
+/// Every program header is yielded, `PT_LOAD` or not, in file order and with its raw fields.
+#[test]
+fn program_headers_yield_every_type_in_file_order() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .other_header(ProgramHeader::TLS, &[1, 2, 3, 4])
+        .other_header(ProgramHeader::GNU_STACK, &[])
+        .note_segment(4, &[0; 16])
+        .build();
+    let elf = Elf::parse(&bytes).expect("only PT_LOAD is checked");
+    let kinds: Vec<u32> = elf.program_headers().map(|h| h.kind()).collect();
+    assert_eq!(
+        kinds,
+        [
+            ProgramHeader::LOAD,
+            ProgramHeader::TLS,
+            ProgramHeader::GNU_STACK,
+            ProgramHeader::NOTE
+        ]
+    );
+    let tls = elf.program_headers().nth(1).expect("the TLS header");
+    assert_eq!(tls.file_bytes(), 4);
+    assert_eq!(tls.memory_bytes(), 4);
+    assert_eq!(tls.alignment(), 1);
+    assert_eq!(tls.flags(), READABLE);
+    let load = elf.program_headers().next().expect("the load header");
+    let segment = elf.segments().next().expect("the segment");
+    assert_eq!(load.virtual_address(), segment.virtual_address());
+    assert_eq!(load.offset(), segment.offset());
+    assert_eq!(load.file_bytes(), segment.data().len() as u64);
+    assert_eq!(elf.program_headers().count(), 4);
+}
+
+/// `Segments` is a named type that borrows the file alone, so it outlives the `Elf` that made it.
+#[test]
+fn segments_outlive_the_elf_that_made_them() {
+    fn walk(bytes: &[u8]) -> Segments<'_> {
+        Elf::parse(bytes).expect("parses").segments()
+    }
+    let bytes = good();
+    let segments = walk(&bytes);
+    assert_eq!(segments.clone().count(), 2);
+    assert_eq!(segments.count(), 2);
+}
+
+/// The exact text of each `Debug`, so a changed field or an emptied body shows.
+#[test]
+fn debug_text_of_the_iterators_is_exact() {
+    use std::format;
+    let bytes = good();
+    let elf = Elf::parse(&bytes).expect("parses");
+    let mut segments = elf.segments();
+    assert_eq!(
+        format!("{segments:?}"),
+        "Segments { program_headers: 2, next: 0 }"
+    );
+    assert!(segments.next().is_some());
+    assert_eq!(
+        format!("{segments:?}"),
+        "Segments { program_headers: 2, next: 1 }"
+    );
+    let mut headers = elf.program_headers();
+    assert!(headers.next().is_some());
+    assert_eq!(
+        format!("{headers:?}"),
+        "ProgramHeaders { program_headers: 2, next: 1 }"
+    );
+    let notes = NoteSegments::from_head(&bytes).expect("a table");
+    assert_eq!(
+        format!("{notes:?}"),
+        "NoteSegments { table_offset: 64, entry_bytes: 56, entries: 2, next: 0 }"
+    );
+}
+
+/// The physical address and the alignment of a header read back as the file wrote them.
+#[test]
+fn a_program_header_reads_back_its_physical_address_and_alignment() {
+    let bytes = Builder::new()
+        .seg_at_paddr(READABLE | EXECUTABLE, 0x40_0000, 0x8000, &[0xaa; 16], 16)
+        .note_segment(8, &[0; 16])
+        .build();
+    let elf = Elf::parse(&bytes).expect("parses");
+    let mut headers = elf.program_headers();
+    assert_eq!(headers.next().expect("load").physical_address(), 0x8000);
+    assert_eq!(headers.next().expect("note").alignment(), 8);
+}

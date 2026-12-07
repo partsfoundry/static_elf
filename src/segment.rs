@@ -19,7 +19,7 @@ pub const READABLE: u32 = 4;
 ///
 /// Only a parse makes one, so every value it holds passed every check. Its fields are private
 /// behind accessors, so a later version can carry another header field without breaking a caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Segment<'a> {
     pub(crate) virtual_address: u64,
     pub(crate) physical_address: u64,
@@ -30,10 +30,26 @@ pub struct Segment<'a> {
     pub(crate) data: &'a [u8],
 }
 
+impl core::fmt::Debug for Segment<'_> {
+    /// Prints the lengths of the segment's bytes, never the bytes themselves.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Segment")
+            .field("virtual_address", &self.virtual_address)
+            .field("physical_address", &self.physical_address)
+            .field("memory_bytes", &self.memory_bytes)
+            .field("flags", &self.flags)
+            .field("offset", &self.offset)
+            .field("alignment", &self.alignment)
+            .field("file_bytes", &self.data.len())
+            .finish()
+    }
+}
+
 impl<'a> Segment<'a> {
     /// `p_vaddr`: the virtual address the program wants this at. Its choice, and the loader
     /// honors it or refuses.
     #[doc(alias = "p_vaddr")]
+    #[must_use]
     pub const fn virtual_address(&self) -> u64 {
         self.virtual_address
     }
@@ -47,18 +63,21 @@ impl<'a> Segment<'a> {
     /// meets a kernel image, whose segments are linked high and loaded low with no fixed offset
     /// between the two. Nothing in the parse checks it.
     #[doc(alias = "p_paddr")]
+    #[must_use]
     pub const fn physical_address(&self) -> u64 {
         self.physical_address
     }
 
     /// `p_memsz`: how many bytes of **memory** it occupies. May exceed `data().len()`.
     #[doc(alias = "p_memsz")]
+    #[must_use]
     pub const fn memory_bytes(&self) -> u64 {
         self.memory_bytes
     }
 
     /// `p_flags`: [`READABLE`], [`WRITABLE`] and [`EXECUTABLE`], and any other bits the file set.
     #[doc(alias = "p_flags")]
+    #[must_use]
     pub const fn flags(&self) -> u32 {
         self.flags
     }
@@ -69,6 +88,7 @@ impl<'a> Segment<'a> {
     /// A loader that maps file pages rather than copying them checks
     /// `virtual_address() % alignment() == offset() % alignment()` itself; the parse does not.
     #[doc(alias = "p_offset")]
+    #[must_use]
     pub const fn offset(&self) -> u64 {
         self.offset
     }
@@ -76,6 +96,7 @@ impl<'a> Segment<'a> {
     /// `p_align`: the alignment the file asks for, in bytes. 0 and 1 ask for none. Nothing in the
     /// parse checks it.
     #[doc(alias = "p_align")]
+    #[must_use]
     pub const fn alignment(&self) -> u64 {
         self.alignment
     }
@@ -83,19 +104,23 @@ impl<'a> Segment<'a> {
     /// The bytes from the file. `data().len()` is `p_filesz`, which can be less than
     /// [`memory_bytes`](Self::memory_bytes); the loader must zero the tail, which is `.bss`.
     #[doc(alias = "p_filesz")]
+    #[must_use]
     pub const fn data(&self) -> &'a [u8] {
         self.data
     }
 
     /// Whether [`READABLE`] is set in [`flags`](Self::flags).
+    #[must_use]
     pub fn is_readable(&self) -> bool {
         self.flags & READABLE != 0
     }
     /// Whether [`WRITABLE`] is set in [`flags`](Self::flags).
+    #[must_use]
     pub fn is_writable(&self) -> bool {
         self.flags & WRITABLE != 0
     }
     /// Whether [`EXECUTABLE`] is set in [`flags`](Self::flags).
+    #[must_use]
     pub fn is_executable(&self) -> bool {
         self.flags & EXECUTABLE != 0
     }
@@ -107,6 +132,7 @@ impl<'a> Segment<'a> {
     /// The parse refused a segment whose end, rounded up to the page size it was given, overflows,
     /// so on that page size the end is exact. On a larger page size an end past `u64::MAX`
     /// saturates there, so the range is never inverted.
+    #[must_use]
     pub fn page_range(&self, page_bytes: PageBytes) -> core::ops::Range<u64> {
         let page_bytes = page_bytes.get();
         let start = self.virtual_address & !(page_bytes - 1);
@@ -142,6 +168,7 @@ impl PageBytes {
     pub const FOUR_KIBIBYTES: PageBytes = PageBytes(4096);
 
     /// `bytes` as a page size, or `None` when it is zero or not a power of two.
+    #[must_use]
     pub const fn new(bytes: u64) -> Option<Self> {
         if bytes.is_power_of_two() {
             Some(Self(bytes))
@@ -151,6 +178,7 @@ impl PageBytes {
     }
 
     /// The page size in bytes.
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }

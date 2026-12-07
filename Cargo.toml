@@ -1,12 +1,22 @@
 [package]
 name = "static_elf"
-version = "0.1.0"
+version = "0.1.0-pre.1"
 edition = "2024"
 rust-version = "1.88"
 description = "A validating parser for static ELF64 executables: the segments a loader maps, checked before it maps one, proven with Kani"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/static_elf"
 readme = "README.md"
+documentation = "https://docs.rs/static_elf"
+include = [
+    "/src/**",
+    "/tests/**",
+    "/examples/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
 keywords = ["elf", "loader", "no-std", "kani", "parser"]
 categories = ["no-std", "parser-implementations", "os"]
 publish = false     # held until the maintainers decide the first release
