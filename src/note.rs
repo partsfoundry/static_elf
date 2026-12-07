@@ -39,18 +39,21 @@ pub struct NoteSegment {
 impl NoteSegment {
     /// `p_offset`: where the segment's bytes start in the file.
     #[doc(alias = "p_offset")]
+    #[must_use]
     pub const fn offset(&self) -> u64 {
         self.offset
     }
 
     /// `p_filesz`: how many bytes it has.
     #[doc(alias = "p_filesz")]
+    #[must_use]
     pub const fn bytes(&self) -> u64 {
         self.bytes
     }
 
     /// `p_align`, which says how the notes inside are padded.
     #[doc(alias = "p_align")]
+    #[must_use]
     pub const fn alignment(&self) -> u64 {
         self.alignment
     }
@@ -80,6 +83,22 @@ impl NoteSegment {
 /// of at least 56 bytes, at most 64 entries, and a table that lies wholly inside `head`. It does not
 /// check the machine or the file type, because it does not load anything; [`Elf::parse`] does that
 /// for the bytes that are run.
+///
+/// # Examples
+///
+/// ```no_run
+/// use static_elf::{Error, NoteSegments};
+///
+/// # fn total(head: &[u8]) -> Result<u64, Error> {
+/// let mut bytes = 0;
+/// for segment in NoteSegments::from_head(head)? {
+///     bytes += segment.bytes(); // a caller then reads `segment.offset()` onward
+/// }
+/// # Ok(bytes)
+/// # }
+/// ```
+#[derive(Clone)]
+#[must_use = "iterators do nothing unless used"]
 pub struct NoteSegments<'a> {
     table: &'a [u8],
     /// Where `table` starts in the file.
@@ -87,6 +106,18 @@ pub struct NoteSegments<'a> {
     phentsize: usize,
     phnum: usize,
     next: usize,
+}
+
+impl core::fmt::Debug for NoteSegments<'_> {
+    /// Prints where the table lies and how far the walk has come, never the table's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NoteSegments")
+            .field("table_offset", &self.phoff)
+            .field("entry_bytes", &self.phentsize)
+            .field("entries", &self.phnum)
+            .field("next", &self.next)
+            .finish()
+    }
 }
 
 impl<'a> NoteSegments<'a> {
@@ -264,6 +295,24 @@ fn find_in_segment<'a>(
 /// What [`Elf::note`] does over a whole image, for a reader that holds one segment at a time, such
 /// as one streaming a file a page at a time. Every segment must be fed, in table order, for "the
 /// same note twice" to be caught; a caller that stops at the first match has read a different rule.
+///
+/// # Examples
+///
+/// ```no_run
+/// use static_elf::{Error, NoteSearch};
+///
+/// # fn build_id(segments: &[(&[u8], u64)]) -> Result<bool, Error> {
+/// let mut search = NoteSearch::new(b"GNU", 3); // NT_GNU_BUILD_ID
+/// let mut found = false;
+/// for (bytes, alignment) in segments {
+///     // Each pair is one `PT_NOTE` segment's bytes and its `p_align`, in table order.
+///     found |= search.segment(bytes, *alignment)?.is_some();
+/// }
+/// # Ok(found)
+/// # }
+/// ```
+#[derive(Debug, Clone)]
+#[must_use = "a search finds nothing until it is fed a segment"]
 pub struct NoteSearch<'o> {
     owner: &'o [u8],
     kind: u32,
@@ -316,6 +365,18 @@ impl<'a> Elf<'a> {
     ///
     /// The refusals of [`NoteSegment::range`] and [`NoteSearch::segment`]. The header refusals of
     /// [`NoteSegments::from_head`] cannot arise for a file the parse accepted.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use static_elf::{Elf, Error};
+    ///
+    /// # fn build_id(bytes: &[u8]) -> Result<Option<&[u8]>, Error> {
+    /// let elf = Elf::parse(bytes)?;
+    /// let id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
+    /// # Ok(id)
+    /// # }
+    /// ```
     pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, Error> {
         let bytes: &'a [u8] = self.bytes;
         let mut search = NoteSearch::new(owner, kind);

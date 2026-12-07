@@ -7,8 +7,31 @@
 //! that is not an executable.
 //!
 //! The README says what it refuses and why, and what it does not check.
+//!
+//! # Examples
+//!
+//! Every check has run when `parse` returns, so the loop below maps what it is given.
+//!
+//! ```no_run
+//! use static_elf::{Elf, Error, PageBytes};
+//!
+//! # fn load(bytes: &[u8]) -> Result<u64, Error> {
+//! let elf = Elf::parse(bytes)?; // every check has run
+//! for segment in elf.segments() {
+//!     let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
+//!     // Map `pages` with the segment's permissions, copy `segment.data()` to
+//!     // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
+//! #   let _ = pages;
+//! }
+//! // Start the program at `elf.entry()`.
+//! # Ok(
+//! elf.entry()
+//! # )
+//! # }
+//! ```
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 mod note;
 pub use note::{NoteSearch, NoteSegment, NoteSegments};
@@ -48,7 +71,7 @@ use machine::EXPECTED_MACHINE;
 ))]
 pub use machine::NATIVE_MACHINE;
 pub use machine::{MACHINE_AARCH64, MACHINE_RISCV64, MACHINE_X86_64};
-pub use parse::Elf;
 use parse::*;
+pub use parse::{Elf, ProgramHeader, ProgramHeaders, Segments};
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
