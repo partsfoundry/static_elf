@@ -62,6 +62,11 @@ fuzz_target!(|data: &[u8]| {
         // because a segment whose `memsz` is under its `filesz` would make this wrap, and the check
         // that forbids it is in `check_segment_bounds` rather than in this type.
         let _ = seg.memory_bytes() - seg.data().len() as u64;
-        let _ = (seg.offset(), seg.alignment(), seg.flags(), seg.physical_address());
+        let _ = (
+            seg.offset(),
+            seg.alignment(),
+            seg.flags(),
+            seg.physical_address(),
+        );
     }
 });
