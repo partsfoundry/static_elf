@@ -2,5 +2,6 @@
 #   src/lib.rs:4 # swapping the operand order is the same arithmetic
 # A line without a reason is refused, and a line naming a survivor that no longer exists is
 # refused too, so this list can only shrink by a diff that says why.
-src/note.rs:237 # a padding of 0 or 1 never advances the note walk past a note, so the test run hangs; a hang is how these mutants are told, and no test can finish one
-src/note.rs:238 # an unmasked or inverted mask rounds down and never advances the note walk, so the test run hangs
+src/note.rs: replace align_up -> Option<usize> with Some(0) # a padding of 0 or 1 never advances the note walk past a note, so the test run hangs; a hang is how these mutants are told, and no test can finish one
+src/note.rs: replace align_up -> Option<usize> with Some(1) # a padding of 0 or 1 never advances the note walk past a note, so the test run hangs; a hang is how these mutants are told, and no test can finish one
+src/note.rs: delete ! in align_up # an unmasked or inverted mask rounds down and never advances the note walk, so the test run hangs
