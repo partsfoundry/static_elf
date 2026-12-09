@@ -60,8 +60,8 @@ for segment in headers.segments() {
 ```
 
 It also requires each loadable segment's `p_offset` and `p_vaddr` equal modulo the page size, as
-the System V ABI does, so every page of the file lands on one page of memory and the reader can
-place each page as it arrives (`SegmentNotCongruent`). `Headers::parse_with` names the page size.
+the System V ABI does (`SegmentNotCongruent`). Then every page of the file lands on one page of
+memory, and the reader can place each page as it arrives. `Headers::parse_with` names the page size.
 
 ### Finding a note
 
