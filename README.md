@@ -29,7 +29,7 @@ let elf = Elf::parse(&bytes)?; // every check has run
 for segment in elf.segments() {
     let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
     // Map `pages` with the segment's permissions, copy `segment.data()` to
-    // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
+    // `segment.virtual_address()` and zero the rest of `segment.memory_size_bytes()`.
 }
 // Start the program at `elf.entry()`.
 ```
@@ -59,12 +59,12 @@ A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table
 file.
 
 Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 bytes when it is 0,
-1 or 4, the rule the reader in the toolchain behind Clang follows. Any other `p_align` refuses the lookup as `BadAlignment`.
+1 or 4, the rule the reader in the toolchain behind Clang follows. Any other `p_align` refuses the lookup as `BadNoteSegmentAlignment`.
 
 ## What is proven
 
 Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment bounds check panic-free,
-in bounds, free of address overflow and refusing a segment of no memory. They prove a
+in bounds, free of address overflow and refusing a segment whose memory size is 0. They prove a
 program-header offset a whole header inside the table, and a page-rounded end that passes exact.
 They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
 `PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
@@ -109,10 +109,10 @@ policy, with no setting to turn one off.
 | `SegmentsOverlap` | A loader that gives each segment its own permissions cannot give one page two. A linker script for this loader page-aligns every segment. |
 | `EntryNotExecutable` | An entry outside the file bytes of every executable segment cannot start, or starts on zeros. |
 | `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
-| `TooManyProgramHeaders` | More than 64 headers. The overlap check is quadratic in their number, and 64 bounds it. |
+| `TooManyProgramHeaders` | More than `MAXIMUM_PROGRAM_HEADERS` (64) headers. The overlap check is quadratic in their number, and 64 bounds it. |
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` or `PT_DYNAMIC` program header marks a dynamically linked program, which needs a dynamic linker to run. |
-| `EmptySegment` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
+| `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 
 `Error` prints as a sentence and implements `core::error::Error`.
 

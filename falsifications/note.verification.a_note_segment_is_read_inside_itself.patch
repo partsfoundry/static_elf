@@ -14,7 +14,7 @@ diff --git a/src/note.rs b/src/note.rs
      let mut at = 0;
      while at < seg.len() {
 -        if seg.len() - at < NHDR_SIZE_BYTES {
--            return Err(Error::Truncated { offset: at });
+-            return Err(Error::NoteOutOfBounds { offset: at });
 -        }
          let namesz = u32le(seg, at);
          let descsz = u32le(seg, at + 4);

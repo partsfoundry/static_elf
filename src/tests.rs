@@ -27,7 +27,8 @@ fn a_good_binary_parses() {
     assert!(segs[0].is_executable() && !segs[0].is_writable());
     assert_eq!(segs[0].flags(), READABLE | EXECUTABLE);
     assert_eq!(segs[0].data(), &[0xaa; 16]);
-    assert_eq!(segs[0].memory_bytes(), 16);
+    assert_eq!(segs[0].memory_size_bytes(), 16);
+    assert_eq!(segs[0].file_size_bytes(), 16);
 
     assert!(segs[1].is_writable() && !segs[1].is_executable());
 }
@@ -125,11 +126,12 @@ fn bss_is_the_difference_between_memsz_and_filesz() {
     let data = elf.segments().nth(1).unwrap();
 
     assert_eq!(data.data.len(), 8, "filesz");
-    assert_eq!(data.memory_bytes, 4096, "memsz");
+    assert_eq!(data.file_size_bytes(), 8, "file_size_bytes is p_filesz");
+    assert_eq!(data.memory_size_bytes, 4096, "memsz");
     assert!(
-        data.memory_bytes as usize > data.data.len(),
+        data.memory_size_bytes as usize > data.data.len(),
         "the loader must zero {} bytes the file does not contain",
-        data.memory_bytes as usize - data.data.len(),
+        data.memory_size_bytes as usize - data.data.len(),
     );
 }
 
@@ -358,7 +360,7 @@ fn the_program_header_entry_size_boundary_is_one_whole_header() {
     assert_eq!(
         Elf::parse(&bytes).err(),
         Some(Error::ProgramHeaderEntryTooSmall {
-            entry_bytes: PHDR_SIZE_BYTES - 1
+            entry_size_bytes: PHDR_SIZE_BYTES - 1
         })
     );
     let mut bytes = good();
@@ -377,22 +379,25 @@ fn a_short_phentsize_is_refused() {
     bytes[54..56].copy_from_slice(&8u16.to_le_bytes());
     assert_eq!(
         Elf::parse(&bytes).err(),
-        Some(Error::ProgramHeaderEntryTooSmall { entry_bytes: 8 })
+        Some(Error::ProgramHeaderEntryTooSmall {
+            entry_size_bytes: 8
+        })
     );
 }
 
-/// The header-count cap is exclusive: exactly `MAXIMUM_PHNUM` (64) headers must still parse,
+/// The header-count cap is exclusive: exactly `MAXIMUM_PROGRAM_HEADERS` (64) headers must still parse,
 /// because the cap exists to stop a stalling count, not to shrink what a real file may hold.
 #[test]
 fn exactly_the_maximum_header_count_is_accepted() {
     let mut b = Builder::new();
-    for i in 0..64u64 {
+    for i in 0..MAXIMUM_PROGRAM_HEADERS as u64 {
         // Distinct pages, so the overlap check stays quiet; the first segment holds the entry.
         b = b.seg(READABLE | EXECUTABLE, 0x40_0000 + i * 0x1000, &[0xaa; 8], 8);
     }
     let bytes = b.build();
     let elf = Elf::parse(&bytes).expect("64 headers is within the cap");
-    assert_eq!(elf.segments().count(), 64);
+    assert_eq!(elf.segments().count(), MAXIMUM_PROGRAM_HEADERS);
+    assert_eq!(MAXIMUM_PROGRAM_HEADERS, 64);
 }
 
 /// The entry range is half-open: an entry at exactly `vaddr + memsz` is one past the last
@@ -440,7 +445,7 @@ fn the_overlap_check_follows_the_page_size_given() {
         Some(Error::SegmentsOverlap {
             index: 1,
             offset: 120,
-            other_index: 0
+            earlier_index: 0
         })
     );
     Elf::parse_with(&bytes, NATIVE_MACHINE, PageBytes::FOUR_KIBIBYTES).expect("as parse");
@@ -481,7 +486,7 @@ fn two_segments_in_the_same_page_are_refused() {
         Some(Error::SegmentsOverlap {
             index: 1,
             offset: 120,
-            other_index: 0
+            earlier_index: 0
         })
     );
 }
@@ -583,7 +588,7 @@ fn page_range_covers_the_whole_segment() {
     let seg = Segment {
         virtual_address: 0x40_0800,
         physical_address: 0x40_0800,
-        memory_bytes: 0x900,
+        memory_size_bytes: 0x900,
         flags: READABLE,
         offset: 0,
         alignment: 0x1000,
@@ -603,7 +608,7 @@ fn page_range_rounds_to_the_page_size_given() {
     let seg = Segment {
         virtual_address: 0x40_0800,
         physical_address: 0x40_0800,
-        memory_bytes: 0x900,
+        memory_size_bytes: 0x900,
         flags: READABLE,
         offset: 0,
         alignment: 0x1000,
@@ -630,7 +635,7 @@ fn errors_print_and_a_64_bit_field_is_never_truncated() {
         error.to_string(),
         "program header 2 at byte 176: the segment's file contents run off the end of the file"
     );
-    let note: &dyn core::error::Error = &Error::Duplicate { offset: 24 };
+    let note: &dyn core::error::Error = &Error::DuplicateNote { offset: 24 };
     assert!(note.to_string().contains("more than once"));
     assert!(note.to_string().contains("24"));
     // `memsz` too large for `usize` is not "less than" any `filesz` that fits.
@@ -658,27 +663,29 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::NotExecutable,
         Error::NeedsInterpreter { index, offset },
         Error::NeedsDynamicLinking { index, offset },
-        Error::ProgramHeaderEntryTooSmall { entry_bytes: 8 },
+        Error::ProgramHeaderEntryTooSmall {
+            entry_size_bytes: 8,
+        },
         Error::ProgramHeadersOffsetOverflow,
         Error::ProgramHeadersOutOfBounds { needed_bytes: 120 },
         Error::TooManyProgramHeaders { count: 65 },
         Error::SegmentOutOfBounds { index, offset },
         Error::SegmentOffsetOverflow { index, offset },
         Error::MemorySmallerThanFile { index, offset },
-        Error::EmptySegment { index, offset },
+        Error::MemorySizeZero { index, offset },
         Error::WritableAndExecutable { index, offset },
         Error::SegmentUnreachable { index, offset },
         Error::SegmentsOverlap {
             index,
             offset,
-            other_index: 1,
+            earlier_index: 1,
         },
         Error::EntryNotExecutable,
         Error::VirtualAddressOverflow { index, offset },
         Error::PageRoundedEndOverflow { index, offset },
-        Error::BadAlignment { alignment: 2 },
-        Error::Truncated { offset },
-        Error::Duplicate { offset },
+        Error::BadNoteSegmentAlignment { alignment: 2 },
+        Error::NoteOutOfBounds { offset },
+        Error::DuplicateNote { offset },
     ];
     let mut seen = HashSet::new();
     for text in errors.iter().map(ToString::to_string) {
@@ -790,7 +797,7 @@ fn a_segment_of_no_memory_is_refused() {
         .build();
     assert_eq!(
         Elf::parse(&bytes).err(),
-        Some(Error::EmptySegment {
+        Some(Error::MemorySizeZero {
             index: 1,
             offset: 64 + PHDR_SIZE_BYTES
         })
@@ -814,13 +821,13 @@ fn file_bytes_with_no_memory_stay_memory_smaller_than_file() {
     );
     assert_eq!(
         check_segment_bounds(4096, 0, 0, 0x41_0000, 0),
-        Err(SegmentCause::Empty)
+        Err(SegmentCause::MemorySizeZero)
     );
     assert_eq!(check_segment_bounds(4096, 0, 0, 0x41_0000, 1), Ok(0));
-    // Empty before out of bounds: a header of no memory whose offset is past the file is empty.
+    // MemorySizeZero before out of bounds: a header of no memory whose offset is past the file is refused for its size.
     assert_eq!(
         check_segment_bounds(16, 4096, 0, 0x41_0000, 0),
-        Err(SegmentCause::Empty)
+        Err(SegmentCause::MemorySizeZero)
     );
 }
 
@@ -862,8 +869,8 @@ fn debug_output_names_lengths_and_not_bytes() {
         assert!(text.len() < 250, "{text}");
         assert!(!text.contains("170, 170"), "no byte of the file: {text}");
     }
-    assert!(format!("{elf:?}").contains("file_bytes: "));
-    assert!(format!("{segment:?}").contains("file_bytes: 300"));
+    assert!(format!("{elf:?}").contains("file_size_bytes: "));
+    assert!(format!("{segment:?}").contains("file_size_bytes: 300"));
 }
 
 /// `NoteSegments` and `NoteSearch` copy, so a caller can hold a place and go back to it.
@@ -889,7 +896,7 @@ fn the_note_iterators_clone() {
 fn program_headers_yield_every_type_in_file_order() {
     let bytes = Builder::new()
         .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
-        .other_header(ProgramHeader::TLS, &[1, 2, 3, 4])
+        .other_header(ProgramHeader::THREAD_LOCAL_STORAGE, &[1, 2, 3, 4])
         .other_header(ProgramHeader::GNU_STACK, &[])
         .note_segment(4, &[0; 16])
         .build();
@@ -899,21 +906,21 @@ fn program_headers_yield_every_type_in_file_order() {
         kinds,
         [
             ProgramHeader::LOAD,
-            ProgramHeader::TLS,
+            ProgramHeader::THREAD_LOCAL_STORAGE,
             ProgramHeader::GNU_STACK,
             ProgramHeader::NOTE
         ]
     );
     let tls = elf.program_headers().nth(1).expect("the TLS header");
-    assert_eq!(tls.file_bytes(), 4);
-    assert_eq!(tls.memory_bytes(), 4);
+    assert_eq!(tls.file_size_bytes(), 4);
+    assert_eq!(tls.memory_size_bytes(), 4);
     assert_eq!(tls.alignment(), 1);
     assert_eq!(tls.flags(), READABLE);
     let load = elf.program_headers().next().expect("the load header");
     let segment = elf.segments().next().expect("the segment");
     assert_eq!(load.virtual_address(), segment.virtual_address());
     assert_eq!(load.offset(), segment.offset());
-    assert_eq!(load.file_bytes(), segment.data().len() as u64);
+    assert_eq!(load.file_size_bytes(), segment.data().len() as u64);
     assert_eq!(elf.program_headers().count(), 4);
 }
 
@@ -954,7 +961,7 @@ fn debug_text_of_the_iterators_is_exact() {
     let notes = NoteSegments::from_head(&bytes).expect("a table");
     assert_eq!(
         format!("{notes:?}"),
-        "NoteSegments { table_offset: 64, entry_bytes: 56, entries: 2, next: 0 }"
+        "NoteSegments { table_offset: 64, entry_size_bytes: 56, entries: 2, next: 0 }"
     );
 }
 

@@ -16,6 +16,6 @@ diff --git a/src/parse.rs b/src/parse.rs
      // one refusal covers the header OpenBSD refuses.
 -    if memsz == 0 {
 +    if memsz == 0 && filesz != 0 {
-         return Err(SegmentCause::Empty);
+         return Err(SegmentCause::MemorySizeZero);
      }
  

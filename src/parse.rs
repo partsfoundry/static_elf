@@ -24,15 +24,20 @@ pub(crate) const PT_DYNAMIC: u32 = 2;
 /// `p_type` of the program interpreter's path, the dynamic linker that runs before the program.
 pub(crate) const PT_INTERP: u32 = 3;
 
+/// The most program headers a file may have (`e_phnum`): 64.
+///
+/// OpenBSD's `sys/kern/exec_elf.c` refuses more than `ELF_MAX_VALID_PHDR`, which is 32. This crate
+/// allows twice that: the overlap check compares every pair of loadable segments, so the bound
+/// keeps that work to a few thousand comparisons, and a linker script that page-aligns many
+/// segments, each with its own permissions, still fits. A file with 65535 headers exists only to
+/// make validation stall. The note reader walks the same bound.
+#[doc(alias = "e_phnum")]
+pub const MAXIMUM_PROGRAM_HEADERS: usize = 64;
+
 /// 64 bytes of ELF64 header, then program headers of 56 bytes each.
 pub(crate) const EHDR_SIZE_BYTES: usize = 64;
 
 pub(crate) const PHDR_SIZE_BYTES: usize = 56;
-
-/// The most program headers a file may have. Bounds the header count before the O(n^2) overlap
-/// check: a legitimate static executable has a few `PT_LOAD` segments, and 65535 headers exist only
-/// to make validation stall. The note reader walks the same bound.
-pub(crate) const MAXIMUM_PHNUM: usize = 64;
 
 /// A parsed, **fully validated** ELF64 executable.
 ///
@@ -88,7 +93,7 @@ impl core::fmt::Debug for Elf<'_> {
     /// Prints the length of the file and its entry point, never the file's bytes.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Elf")
-            .field("file_bytes", &self.bytes.len())
+            .field("file_size_bytes", &self.bytes.len())
             .field("entry", &self.entry)
             .field("program_headers", &self.phnum)
             .finish()
@@ -111,8 +116,8 @@ impl<'a> Elf<'a> {
     /// # Errors
     ///
     /// Every variant of [`Error`] except the three a note lookup returns:
-    /// [`BadAlignment`](Error::BadAlignment), [`Truncated`](Error::Truncated) and
-    /// [`Duplicate`](Error::Duplicate).
+    /// [`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment), [`NoteOutOfBounds`](Error::NoteOutOfBounds) and
+    /// [`DuplicateNote`](Error::DuplicateNote).
     #[cfg(any(
         target_arch = "riscv64",
         target_arch = "x86_64",
@@ -249,10 +254,10 @@ impl<'a> Elf<'a> {
             }
             // After this, `page_range` on the parse's own page size is exact. See
             // `Error::PageRoundedEndOverflow`.
-            page_rounded_end(seg.virtual_address, seg.memory_bytes, page_bytes)
+            page_rounded_end(seg.virtual_address, seg.memory_size_bytes, page_bytes)
                 .ok_or(Error::PageRoundedEndOverflow { index: i, offset })?;
 
-            // The file's bytes, not `memory_bytes`: past them is the zero-filled tail, and a
+            // The file's bytes, not `memory_size_bytes`: past them is the zero-filled tail, and a
             // program that starts there executes zeros. See `Error::EntryNotExecutable`.
             if seg.is_executable()
                 && (self.entry >= seg.virtual_address
@@ -270,7 +275,7 @@ impl<'a> Elf<'a> {
                         return Err(Error::SegmentsOverlap {
                             index: i,
                             offset,
-                            other_index: j,
+                            earlier_index: j,
                         });
                     }
                 }
@@ -330,7 +335,7 @@ impl<'a> Elf<'a> {
         Ok(Some(Segment {
             virtual_address: vaddr,
             physical_address: paddr,
-            memory_bytes: memsz,
+            memory_size_bytes: memsz,
             flags,
             offset: raw_offset,
             alignment,
@@ -445,44 +450,54 @@ impl Iterator for ProgramHeaders<'_> {
             offset: u64le(ph, 8),
             virtual_address: u64le(ph, 16),
             physical_address: u64le(ph, 24),
-            file_bytes: u64le(ph, 32),
-            memory_bytes: u64le(ph, 40),
+            file_size_bytes: u64le(ph, 32),
+            memory_size_bytes: u64le(ph, 40),
             alignment: u64le(ph, 48),
         })
     }
 }
 
-/// One program header exactly as the file holds it, whatever its type.
+/// One program header exactly as the file holds it, whatever its type (`Elf64_Phdr` in OpenBSD's
+/// `sys/exec_elf.h`).
 ///
 /// [`Elf::program_headers`] yields one for every header, among them the ones a loader acts on
 /// besides `PT_LOAD`: `PT_TLS` and `PT_GNU_STACK`. The parse checked a `PT_LOAD` header and no
 /// other, so a value here is the raw field, and a header of another type may name bytes past the
 /// end of the file. Its fields are private behind accessors, so a later version can carry more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[doc(alias = "Elf64_Phdr")]
 pub struct ProgramHeader {
     kind: u32,
     flags: u32,
     offset: u64,
     virtual_address: u64,
     physical_address: u64,
-    file_bytes: u64,
-    memory_bytes: u64,
+    file_size_bytes: u64,
+    memory_size_bytes: u64,
     alignment: u64,
 }
 
 impl ProgramHeader {
-    /// `p_type` of a loadable segment, the headers [`Elf::segments`] yields.
+    /// `p_type` of a loadable segment, the headers [`Elf::segments`] yields. The value and the
+    /// name `PT_LOAD` are OpenBSD's `sys/exec_elf.h`.
+    #[doc(alias = "PT_LOAD")]
     pub const LOAD: u32 = PT_LOAD;
-    /// `p_type` of the notes. [`NoteSegments`] lists these.
+    /// `p_type` of the notes. [`NoteSegments`] lists these. The value and the name `PT_NOTE` are
+    /// OpenBSD's `sys/exec_elf.h`.
+    #[doc(alias = "PT_NOTE")]
     pub const NOTE: u32 = crate::note::PT_NOTE;
-    /// `p_type` of the thread-local storage template.
-    pub const TLS: u32 = 7;
+    /// `p_type` of the thread-local storage template. The value and the name `PT_TLS` are
+    /// OpenBSD's `sys/exec_elf.h`.
+    #[doc(alias = "PT_TLS")]
+    pub const THREAD_LOCAL_STORAGE: u32 = 7;
     /// `p_type` of the stack's permissions: its [`flags`](Self::flags) say whether the stack may
-    /// execute.
+    /// execute. The value and the name `PT_GNU_STACK` are FreeBSD's `sys/elf_common.h`; OpenBSD's
+    /// `sys/exec_elf.h` has no such header.
+    #[doc(alias = "PT_GNU_STACK")]
     pub const GNU_STACK: u32 = 0x6474_e551;
 
     /// `p_type`: what the header describes. Compare it with [`LOAD`](Self::LOAD),
-    /// [`NOTE`](Self::NOTE), [`TLS`](Self::TLS) and [`GNU_STACK`](Self::GNU_STACK).
+    /// [`NOTE`](Self::NOTE), [`THREAD_LOCAL_STORAGE`](Self::THREAD_LOCAL_STORAGE) and [`GNU_STACK`](Self::GNU_STACK).
     #[doc(alias = "p_type")]
     #[must_use]
     pub const fn kind(&self) -> u32 {
@@ -520,15 +535,15 @@ impl ProgramHeader {
     /// `p_filesz`: how many bytes the header describes in the file.
     #[doc(alias = "p_filesz")]
     #[must_use]
-    pub const fn file_bytes(&self) -> u64 {
-        self.file_bytes
+    pub const fn file_size_bytes(&self) -> u64 {
+        self.file_size_bytes
     }
 
     /// `p_memsz`: how many bytes it occupies in memory.
     #[doc(alias = "p_memsz")]
     #[must_use]
-    pub const fn memory_bytes(&self) -> u64 {
-        self.memory_bytes
+    pub const fn memory_size_bytes(&self) -> u64 {
+        self.memory_size_bytes
     }
 
     /// `p_align`.
@@ -561,10 +576,10 @@ pub(crate) fn program_header_table(bytes: &[u8]) -> Result<ProgramHeaderTable, E
 
     if phentsize < PHDR_SIZE_BYTES {
         return Err(Error::ProgramHeaderEntryTooSmall {
-            entry_bytes: phentsize,
+            entry_size_bytes: phentsize,
         });
     }
-    if phnum > MAXIMUM_PHNUM {
+    if phnum > MAXIMUM_PROGRAM_HEADERS {
         return Err(Error::TooManyProgramHeaders { count: phnum });
     }
 
@@ -610,7 +625,7 @@ pub(crate) fn program_header_offset(
 /// raw fields and the file length, so Kani proves it panic-free and in bounds for every input.
 ///
 /// Returns the exclusive end offset of the segment's file data, so `[p_offset, end)` lies within a
-/// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `EmptySegment`,
+/// `file_len`-byte file, or the cause the fields earn: `MemorySmallerThanFile`, `MemorySizeZero`,
 /// `SegmentOffsetOverflow`, `SegmentOutOfBounds`, then `VirtualAddressOverflow`, in that order.
 /// Loopless so the proofs reach it, which the whole parse is not.
 pub(crate) fn check_segment_bounds(
@@ -629,7 +644,7 @@ pub(crate) fn check_segment_bounds(
     // A segment of no memory maps nothing. After the check above, `filesz` is 0 here too, so the
     // one refusal covers the header OpenBSD refuses.
     if memsz == 0 {
-        return Err(SegmentCause::Empty);
+        return Err(SegmentCause::MemorySizeZero);
     }
 
     // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
@@ -666,7 +681,7 @@ pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SegmentCause {
     MemorySmallerThanFile,
-    Empty,
+    MemorySizeZero,
     OffsetOverflow,
     OutOfBounds,
     VirtualAddressOverflow,
@@ -677,7 +692,7 @@ impl SegmentCause {
     pub(crate) fn at(self, index: usize, offset: usize) -> Error {
         match self {
             SegmentCause::MemorySmallerThanFile => Error::MemorySmallerThanFile { index, offset },
-            SegmentCause::Empty => Error::EmptySegment { index, offset },
+            SegmentCause::MemorySizeZero => Error::MemorySizeZero { index, offset },
             SegmentCause::OffsetOverflow => Error::SegmentOffsetOverflow { index, offset },
             SegmentCause::OutOfBounds => Error::SegmentOutOfBounds { index, offset },
             SegmentCause::VirtualAddressOverflow => Error::VirtualAddressOverflow { index, offset },

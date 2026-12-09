@@ -6,14 +6,15 @@ runs past its segment is blessed. This is the lenient reader the module document
 Expected to fail: `e.next <= len`.
 
 diff --git a/src/note.rs b/src/note.rs
+index 2b513ca..c0a2fce 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -190,9 +190,6 @@
-     let desc_start = align_up(name_end, align).ok_or(truncated)?;
-     let desc_end = desc_start.checked_add(descsz as usize).ok_or(truncated)?;
-     let next = align_up(desc_end, align).ok_or(truncated)?;
+@@ -224,9 +224,6 @@ fn note_extent(
+         .checked_add(descsz as usize)
+         .ok_or(out_of_bounds)?;
+     let next = align_up(desc_end, align).ok_or(out_of_bounds)?;
 -    if next > len {
--        return Err(truncated);
+-        return Err(out_of_bounds);
 -    }
      Ok(Extent {
          name_start,

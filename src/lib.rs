@@ -20,7 +20,7 @@
 //! for segment in elf.segments() {
 //!     let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
 //!     // Map `pages` with the segment's permissions, copy `segment.data()` to
-//!     // `segment.virtual_address()` and zero the rest of `segment.memory_bytes()`.
+//!     // `segment.virtual_address()` and zero the rest of `segment.memory_size_bytes()`.
 //! #   let _ = pages;
 //! }
 //! // Start the program at `elf.entry()`.
@@ -72,6 +72,6 @@ use machine::EXPECTED_MACHINE;
 pub use machine::NATIVE_MACHINE;
 pub use machine::{MACHINE_AARCH64, MACHINE_RISCV64, MACHINE_X86_64};
 use parse::*;
-pub use parse::{Elf, ProgramHeader, ProgramHeaders, Segments};
+pub use parse::{Elf, MAXIMUM_PROGRAM_HEADERS, ProgramHeader, ProgramHeaders, Segments};
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
