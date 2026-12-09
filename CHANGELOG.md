@@ -3,6 +3,36 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.2
+
+The names round, ratified 2026-12-09 (UTC). Every item below is a rename; no behavior changes, and
+`Segment::file_size_bytes` is the one addition.
+
+- A count of bytes that a header field gives carries a quantity word before `_bytes`, so it cannot
+  be read as the bytes themselves. `memory_bytes` is `memory_size_bytes` on `Segment` and
+  `ProgramHeader`; `ProgramHeader::file_bytes` and `NoteSegment::bytes` are `file_size_bytes`;
+  `Segment` gains `file_size_bytes` beside `data`, which stays. The field of
+  `Error::ProgramHeaderEntryTooSmall` is `entry_size_bytes`. `PageBytes` and the `page_bytes`
+  parameter keep their names.
+- The note lookup's errors say what they refuse: `Truncated` is `NoteOutOfBounds`, `Duplicate` is
+  `DuplicateNote` and `BadAlignment` is `BadNoteSegmentAlignment`.
+- `Error::EmptySegment` is `Error::MemorySizeZero`.
+- `ProgramHeader::TLS` is `ProgramHeader::THREAD_LOCAL_STORAGE`; `LOAD`, `NOTE` and `GNU_STACK`
+  keep their names. The four carry `#[doc(alias)]` of their `PT_` spelling, and `ProgramHeader`
+  carries `Elf64_Phdr`.
+- `Error::SegmentsOverlap::other_index` is `earlier_index`.
+- `Error::VirtualAddressOverflow` is ratified as named.
+- The bound on program headers is the public constant `MAXIMUM_PROGRAM_HEADERS` (64, alias
+  `e_phnum`), where a private `MAXIMUM_PHNUM` stood. Its documentation cites OpenBSD's limit of 32
+  and says why this crate allows 64.
+- The parameter of `NoteSegment::range` is `file_size_bytes` and the one of `NoteSearch::segment`
+  is `segment`. These two names are provisional.
+- Ratified as built: `Segments`, `ProgramHeaders`, `ProgramHeader` and its accessors `kind`,
+  `flags`, `offset`, `virtual_address`, `physical_address` and `alignment`, `Segment::offset` and
+  `Segment::alignment`, `NeedsInterpreter`, `NeedsDynamicLinking`, `PageRoundedEndOverflow`,
+  `SegmentOffsetOverflow`, `ProgramHeadersOffsetOverflow`, `ProgramHeaderEntryTooSmall`, and the
+  fields `needed_bytes`, `count`, `machine`, `index` and `offset`.
+
 ## 0.1.0-pre.1
 
 - First version.
