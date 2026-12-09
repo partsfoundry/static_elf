@@ -82,11 +82,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 #[derive(Clone, Copy)]
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
-    entry: u64,
-    phoff: usize,
-    phnum: usize,
-    phentsize: usize,
-    table_end: usize,
+    headers: Headers<'a>,
 }
 
 impl core::fmt::Debug for Elf<'_> {
@@ -94,8 +90,8 @@ impl core::fmt::Debug for Elf<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Elf")
             .field("file_size_bytes", &self.bytes.len())
-            .field("entry", &self.entry)
-            .field("program_headers", &self.phnum)
+            .field("entry", &self.headers.entry)
+            .field("program_headers", &self.headers.phnum)
             .finish()
     }
 }
@@ -180,25 +176,232 @@ impl<'a> Elf<'a> {
     /// # }
     /// ```
     pub fn parse_with(bytes: &'a [u8], machine: u16, page_bytes: PageBytes) -> Result<Self, Error> {
-        if bytes.len() < EHDR_SIZE_BYTES {
+        let headers = Headers::read(bytes, bytes.len(), machine)?;
+        headers.validate(page_bytes, Congruence::Unchecked)?;
+        Ok(Elf { bytes, headers })
+    }
+
+    /// The `i`th program header, if it is a `PT_LOAD`, with its bytes.
+    fn segment_at(&self, i: usize) -> Result<Option<Segment<'a>>, Error> {
+        let Some(load) = self.headers.load_at(i)? else {
+            return Ok(None);
+        };
+        let header = load.header;
+        Ok(Some(Segment {
+            virtual_address: header.virtual_address,
+            physical_address: header.physical_address,
+            memory_size_bytes: header.memory_size_bytes,
+            flags: header.flags,
+            offset: header.offset,
+            alignment: header.alignment,
+            data: &self.bytes[load.start..load.end],
+        }))
+    }
+
+    /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    #[must_use]
+    pub fn entry(&self) -> u64 {
+        self.headers.entry
+    }
+
+    /// The segments to map, in file order.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use static_elf::{Elf, Error};
+    /// # fn count(bytes: &[u8]) -> Result<usize, Error> {
+    /// let elf = Elf::parse(bytes)?;
+    /// # Ok(
+    /// elf.segments().filter(|segment| segment.is_writable()).count()
+    /// # )
+    /// # }
+    /// ```
+    pub fn segments(&self) -> Segments<'a> {
+        Segments {
+            elf: *self,
+            indices: 0..self.headers.phnum,
+        }
+    }
+
+    /// Every program header in file order, whatever its type: the `PT_LOAD` segments
+    /// [`segments`](Self::segments) yields, and also a `PT_TLS` or a `PT_GNU_STACK`, which a
+    /// loader that sets up thread-local storage or the stack reads.
+    ///
+    /// Only the `PT_LOAD` headers are checked, so a header of another type reports the raw fields
+    /// the file holds, and none of it has been checked against the file's length.
+    pub fn program_headers(&self) -> ProgramHeaders<'a> {
+        self.headers.program_headers()
+    }
+}
+
+/// Whether [`Headers::validate`] refuses a loadable segment whose file offset and address differ
+/// modulo the page size.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Congruence {
+    /// Refuse it, as [`Headers::parse`] does.
+    Required,
+    /// Pass it, as [`Elf::parse`] does: a reader that holds the whole file copies a segment's bytes
+    /// from wherever they lie.
+    Unchecked,
+}
+
+/// One `PT_LOAD` header that passed the bounds checks, and where its bytes lie in the file.
+struct Load {
+    header: ProgramHeader,
+    start: usize,
+    end: usize,
+}
+
+/// **The ELF64 header and program header table of a file, checked from the file's first bytes and
+/// its length**, for a reader that streams the file and never holds all of it.
+///
+/// [`Headers::parse`] runs every check [`Elf::parse`] runs that the headers alone can answer: the
+/// header, the machine, the file type, the dynamic linking refusals, every loadable segment's
+/// bounds against the length given, its permissions, its address arithmetic, the overlap check and
+/// the entry point. It adds one: each loadable segment's file offset and virtual address must be
+/// equal modulo the page size, as the System V ABI requires of a loadable segment. That is what
+/// lets a reader take the file a page at a time and put each page where it belongs, or map the
+/// file's pages, without holding a segment's bytes anywhere else first.
+///
+/// Every value it hands back passed those checks, so a reader that then streams the rest of the
+/// file can trust where each segment's bytes lie. It cannot check that the file really has the
+/// length it was told; a reader that finds the file ends early stops there.
+///
+/// # Examples
+///
+/// A reader that holds only the first bytes asks for more when the table lies past them.
+///
+/// ```no_run
+/// use static_elf::{Error, Headers};
+///
+/// # fn plan(head: &[u8], file_size_bytes: u64) -> Result<(), Error> {
+/// let headers = match Headers::parse(head, file_size_bytes) {
+///     Err(Error::ProgramHeadersOutOfBounds { needed_bytes, .. }) => {
+///         // Read the file up to `needed_bytes` and parse again.
+/// #       let _ = needed_bytes;
+///         return Ok(());
+///     }
+///     other => other?,
+/// };
+/// for segment in headers.segments() {
+///     // Bytes `segment.offset()` to `segment.offset() + segment.file_size_bytes()` of the file go
+///     // to `segment.virtual_address()`; zero the rest of `segment.memory_size_bytes()`.
+/// #   let _ = segment;
+/// }
+/// // Start the program at `headers.entry()` once every segment is in place.
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Copy)]
+pub struct Headers<'a> {
+    /// The file's first bytes, as many as the caller gave, cut to the file's length.
+    head: &'a [u8],
+    /// The file's length, or `usize::MAX` for a length the target cannot hold.
+    file_size_bytes: usize,
+    entry: u64,
+    phoff: usize,
+    phnum: usize,
+    phentsize: usize,
+    table_end: usize,
+}
+
+impl core::fmt::Debug for Headers<'_> {
+    /// Prints the lengths and the entry point, never the file's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Headers")
+            .field("head_bytes", &self.head.len())
+            .field("file_size_bytes", &self.file_size_bytes)
+            .field("entry", &self.entry)
+            .field("program_headers", &self.phnum)
+            .finish()
+    }
+}
+
+impl<'a> Headers<'a> {
+    /// Check the headers of a file `file_size_bytes` long from `head`, its first bytes (all of
+    /// it, or as much as the caller holds), for this build's own machine on 4 KiB pages.
+    ///
+    /// `head` must reach the end of the program header table. A head too short says how much it
+    /// needs, so a reader that streams the file can tell "read more" from "not an ELF file":
+    /// [`Error::TooSmall`] under 64 bytes, and [`Error::ProgramHeadersOutOfBounds`], whose
+    /// `needed_bytes` is where the table ends. Bytes of `head` past `file_size_bytes` are not read.
+    ///
+    /// It exists on `aarch64`, `riscv64` and `x86_64`, like [`Elf::parse`].
+    ///
+    /// # Errors
+    ///
+    /// The variants [`Elf::parse`] returns, and [`Error::SegmentNotCongruent`] for a loadable
+    /// segment whose file offset and address differ modulo 4 KiB.
+    #[cfg(any(
+        target_arch = "riscv64",
+        target_arch = "x86_64",
+        target_arch = "aarch64"
+    ))]
+    pub fn parse(head: &'a [u8], file_size_bytes: u64) -> Result<Self, Error> {
+        Self::parse_with(
+            head,
+            file_size_bytes,
+            EXPECTED_MACHINE,
+            PageBytes::FOUR_KIBIBYTES,
+        )
+    }
+
+    /// [`parse`](Self::parse), for a file built for `machine` rather than for this build's own.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse`](Self::parse) returns.
+    pub fn parse_for_machine(
+        head: &'a [u8],
+        file_size_bytes: u64,
+        machine: u16,
+    ) -> Result<Self, Error> {
+        Self::parse_with(head, file_size_bytes, machine, PageBytes::FOUR_KIBIBYTES)
+    }
+
+    /// [`parse_for_machine`](Self::parse_for_machine) on pages of `page_bytes` rather than of
+    /// 4 KiB: the overlap check rounds to them, and a segment's file offset and address must agree
+    /// modulo them.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse`](Self::parse) returns.
+    pub fn parse_with(
+        head: &'a [u8],
+        file_size_bytes: u64,
+        machine: u16,
+        page_bytes: PageBytes,
+    ) -> Result<Self, Error> {
+        // A length the target cannot hold is longer than any range a header can name on it.
+        let file_size_bytes = usize::try_from(file_size_bytes).unwrap_or(usize::MAX);
+        let head = &head[..head.len().min(file_size_bytes)];
+        let headers = Self::read(head, file_size_bytes, machine)?;
+        headers.validate(page_bytes, Congruence::Required)?;
+        Ok(headers)
+    }
+
+    /// The header checks, and where the program header table lies, before any segment is read.
+    fn read(head: &'a [u8], file_size_bytes: usize, machine: u16) -> Result<Self, Error> {
+        if head.len() < EHDR_SIZE_BYTES {
             return Err(Error::TooSmall);
         }
 
-        if bytes[0..4] != MAGIC {
+        if head[0..4] != MAGIC {
             return Err(Error::BadMagic);
         }
-        if bytes[4] != ELFCLASS64 {
+        if head[4] != ELFCLASS64 {
             return Err(Error::Not64Bit);
         }
-        if bytes[5] != ELFDATA2LSB {
+        if head[5] != ELFDATA2LSB {
             return Err(Error::NotLittleEndian);
         }
-        if bytes[6] != EV_CURRENT {
+        if head[6] != EV_CURRENT {
             return Err(Error::BadVersion);
         }
 
-        let e_type = u16le(bytes, 16);
-        let e_machine = u16le(bytes, 18);
+        let e_type = u16le(head, 16);
+        let e_machine = u16le(head, 18);
 
         if e_machine != machine {
             return Err(Error::WrongMachine { machine: e_machine });
@@ -209,29 +412,27 @@ impl<'a> Elf<'a> {
             _ => return Err(Error::NotExecutable),
         }
 
-        let entry = u64le(bytes, 24);
+        let entry = u64le(head, 24);
         let ProgramHeaderTable {
             phoff,
             phentsize,
             phnum,
             end: table_end,
-        } = program_header_table(bytes)?;
+        } = program_header_table(head)?;
 
-        let elf = Elf {
-            bytes,
+        Ok(Headers {
+            head,
+            file_size_bytes,
             entry,
             phoff,
             phnum,
             phentsize,
             table_end,
-        };
-
-        elf.validate(page_bytes)?;
-        Ok(elf)
+        })
     }
 
     /// Every check, before the caller maps a single page.
-    fn validate(&self, page_bytes: PageBytes) -> Result<(), Error> {
+    fn validate(&self, page_bytes: PageBytes, congruence: Congruence) -> Result<(), Error> {
         let mut entry_ok = false;
 
         for i in 0..self.phnum {
@@ -240,16 +441,20 @@ impl<'a> Elf<'a> {
             if let Some(refusal) = self.dynamic_linking_at(i)? {
                 return Err(refusal);
             }
-            let Some(seg) = self.segment_at(i)? else {
+            let Some(load) = self.load_at(i)? else {
                 continue;
             };
-            // `segment_at` found the header, so `program_header_offset` gives its place.
+            let seg = load.header;
+            // `load_at` found the header, so `program_header_offset` gives its place.
             let offset = self.phoff + i * self.phentsize;
 
-            if seg.is_writable() && seg.is_executable() {
+            let writable = seg.flags & WRITABLE != 0;
+            let executable = seg.flags & EXECUTABLE != 0;
+            let readable = seg.flags & READABLE != 0;
+            if writable && executable {
                 return Err(Error::WritableAndExecutable { index: i, offset });
             }
-            if !seg.is_readable() && !seg.is_executable() {
+            if !readable && !executable {
                 return Err(Error::SegmentUnreachable { index: i, offset });
             }
             // After this, `page_range` on the parse's own page size is exact. See
@@ -257,20 +462,28 @@ impl<'a> Elf<'a> {
             page_rounded_end(seg.virtual_address, seg.memory_size_bytes, page_bytes)
                 .ok_or(Error::PageRoundedEndOverflow { index: i, offset })?;
 
+            // See `Error::SegmentNotCongruent`.
+            if congruence == Congruence::Required
+                && !is_congruent(seg.offset, seg.virtual_address, page_bytes)
+            {
+                return Err(Error::SegmentNotCongruent { index: i, offset });
+            }
+
             // The file's bytes, not `memory_size_bytes`: past them is the zero-filled tail, and a
             // program that starts there executes zeros. See `Error::EntryNotExecutable`.
-            if seg.is_executable()
+            if executable
                 && (self.entry >= seg.virtual_address
-                    && self.entry - seg.virtual_address < seg.data.len() as u64)
+                    && self.entry - seg.virtual_address < seg.file_size_bytes)
             {
                 entry_ok = true;
             }
 
             // No two segments may claim the same page. See `Error::SegmentsOverlap`.
+            let ours = page_range(&seg, page_bytes);
             for j in 0..i {
-                if let Some(other) = self.segment_at(j)? {
-                    let ours = seg.page_range(page_bytes);
-                    let theirs = other.page_range(page_bytes);
+                if let Some(other) = self.load_at(j)? {
+                    let other = other.header;
+                    let theirs = page_range(&other, page_bytes);
                     if ours.start < theirs.end && theirs.start < ours.end {
                         return Err(Error::SegmentsOverlap {
                             index: i,
@@ -295,51 +508,55 @@ impl<'a> Elf<'a> {
                 needed_bytes: self.table_end,
             },
         )?;
-        Ok(dynamic_linking_refusal(
-            u32le(self.bytes, offset),
-            i,
-            offset,
-        ))
+        Ok(dynamic_linking_refusal(u32le(self.head, offset), i, offset))
     }
 
-    /// The `i`th program header, if it is a `PT_LOAD`.
-    fn segment_at(&self, i: usize) -> Result<Option<Segment<'a>>, Error> {
+    /// The `i`th program header, if it is a `PT_LOAD`, checked against the file's length.
+    fn load_at(&self, i: usize) -> Result<Option<Load>, Error> {
         let off = program_header_offset(self.phoff, i, self.phentsize, self.table_end).ok_or(
             Error::ProgramHeadersOutOfBounds {
                 needed_bytes: self.table_end,
             },
         )?;
-        let ph = &self.bytes[off..off + PHDR_SIZE_BYTES];
+        let ph = &self.head[off..off + PHDR_SIZE_BYTES];
 
         if u32le(ph, 0) != PT_LOAD {
             return Ok(None);
         }
 
-        let flags = u32le(ph, 4);
         let raw_offset = u64le(ph, 8);
+        let raw_filesz = u64le(ph, 32);
         let overflow = Error::SegmentOffsetOverflow {
             index: i,
             offset: off,
         };
         let p_offset = usize::try_from(raw_offset).map_err(|_| overflow)?;
-        let vaddr = u64le(ph, 16);
-        let paddr = u64le(ph, 24);
-        let filesz = usize::try_from(u64le(ph, 32)).map_err(|_| overflow)?;
-        let memsz = u64le(ph, 40);
-        let alignment = u64le(ph, 48);
-
-        // Every check on the hostile fields; the slice below relies on its `end`.
-        let end = check_segment_bounds(self.bytes.len(), p_offset, filesz, vaddr, memsz)
-            .map_err(|cause| cause.at(i, off))?;
-
-        Ok(Some(Segment {
-            virtual_address: vaddr,
-            physical_address: paddr,
-            memory_size_bytes: memsz,
-            flags,
+        let filesz = usize::try_from(raw_filesz).map_err(|_| overflow)?;
+        let header = ProgramHeader {
+            kind: PT_LOAD,
+            flags: u32le(ph, 4),
             offset: raw_offset,
-            alignment,
-            data: &self.bytes[p_offset..end],
+            virtual_address: u64le(ph, 16),
+            physical_address: u64le(ph, 24),
+            file_size_bytes: raw_filesz,
+            memory_size_bytes: u64le(ph, 40),
+            alignment: u64le(ph, 48),
+        };
+
+        // Every check on the hostile fields; the caller's slice relies on its `end`.
+        let end = check_segment_bounds(
+            self.file_size_bytes,
+            p_offset,
+            filesz,
+            header.virtual_address,
+            header.memory_size_bytes,
+        )
+        .map_err(|cause| cause.at(i, off))?;
+
+        Ok(Some(Load {
+            header,
+            start: p_offset,
+            end,
         }))
     }
 
@@ -349,37 +566,80 @@ impl<'a> Elf<'a> {
         self.entry
     }
 
-    /// The segments to map, in file order.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// # use static_elf::{Elf, Error};
-    /// # fn count(bytes: &[u8]) -> Result<usize, Error> {
-    /// let elf = Elf::parse(bytes)?;
-    /// # Ok(
-    /// elf.segments().filter(|segment| segment.is_writable()).count()
-    /// # )
-    /// # }
-    /// ```
-    pub fn segments(&self) -> Segments<'a> {
-        Segments {
-            elf: *self,
+    /// The length of the file, as the parse was told it. On a target whose `usize` cannot hold
+    /// that length, `usize::MAX`.
+    #[must_use]
+    pub fn file_size_bytes(&self) -> usize {
+        self.file_size_bytes
+    }
+
+    /// The headers of the loadable segments, in file order: each one's file range, address, size
+    /// and permissions, checked as [`Headers::parse`] says.
+    pub fn segments(&self) -> LoadableHeaders<'a> {
+        LoadableHeaders {
+            headers: *self,
             indices: 0..self.phnum,
         }
     }
 
-    /// Every program header in file order, whatever its type: the `PT_LOAD` segments
-    /// [`segments`](Self::segments) yields, and also a `PT_TLS` or a `PT_GNU_STACK`, which a
-    /// loader that sets up thread-local storage or the stack reads.
-    ///
-    /// Only the `PT_LOAD` headers are checked, so a header of another type reports the raw fields
-    /// the file holds, and none of it has been checked against the file's length.
+    /// Every program header in file order, whatever its type, as
+    /// [`Elf::program_headers`] gives them. Only the `PT_LOAD` headers are checked.
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         ProgramHeaders {
-            elf: *self,
+            headers: *self,
             indices: 0..self.phnum,
         }
+    }
+}
+
+/// Whether a segment at file offset `offset` and address `virtual_address` puts each byte at the
+/// same place in its page, on pages of `page_bytes`. Loopless so the proofs reach it.
+pub(crate) fn is_congruent(offset: u64, virtual_address: u64, page_bytes: PageBytes) -> bool {
+    (offset ^ virtual_address) & (page_bytes.get() - 1) == 0
+}
+
+/// The pages the segment `header` names touches, on pages of `page_bytes`: what
+/// [`Segment::page_range`] gives for it, whose arithmetic the proofs cover.
+fn page_range(header: &ProgramHeader, page_bytes: PageBytes) -> core::ops::Range<u64> {
+    Segment {
+        virtual_address: header.virtual_address,
+        physical_address: header.physical_address,
+        memory_size_bytes: header.memory_size_bytes,
+        flags: header.flags,
+        offset: header.offset,
+        alignment: header.alignment,
+        data: &[],
+    }
+    .page_range(page_bytes)
+}
+
+/// The headers of the loadable segments of a [`Headers`]: what [`Headers::segments`] returns.
+#[derive(Clone)]
+#[must_use = "iterators do nothing unless used"]
+pub struct LoadableHeaders<'a> {
+    headers: Headers<'a>,
+    /// The headers not yet looked at.
+    indices: core::ops::Range<usize>,
+}
+
+impl core::fmt::Debug for LoadableHeaders<'_> {
+    /// Prints how far the walk has come, never the file's bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LoadableHeaders")
+            .field("program_headers", &self.headers.phnum)
+            .field("next", &self.indices.start)
+            .finish()
+    }
+}
+
+impl Iterator for LoadableHeaders<'_> {
+    type Item = ProgramHeader;
+
+    fn next(&mut self) -> Option<ProgramHeader> {
+        // The parse validated every header, as for `Segments`.
+        let headers = self.headers;
+        self.indices
+            .find_map(|i| headers.load_at(i).ok().flatten().map(|load| load.header))
     }
 }
 
@@ -398,7 +658,7 @@ impl core::fmt::Debug for Segments<'_> {
     /// Prints how far the walk has come, never the file's bytes.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Segments")
-            .field("program_headers", &self.elf.phnum)
+            .field("program_headers", &self.elf.headers.phnum)
             .field("next", &self.indices.start)
             .finish()
     }
@@ -416,11 +676,12 @@ impl<'a> Iterator for Segments<'a> {
     }
 }
 
-/// Every program header of an [`Elf`], in file order: what [`Elf::program_headers`] returns.
+/// Every program header of an [`Elf`] or a [`Headers`], in file order: what
+/// [`Elf::program_headers`] and [`Headers::program_headers`] return.
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct ProgramHeaders<'a> {
-    elf: Elf<'a>,
+    headers: Headers<'a>,
     /// The headers not yet looked at.
     indices: core::ops::Range<usize>,
 }
@@ -429,7 +690,7 @@ impl core::fmt::Debug for ProgramHeaders<'_> {
     /// Prints how far the walk has come, never the file's bytes.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ProgramHeaders")
-            .field("program_headers", &self.elf.phnum)
+            .field("program_headers", &self.headers.phnum)
             .field("next", &self.indices.start)
             .finish()
     }
@@ -440,10 +701,10 @@ impl Iterator for ProgramHeaders<'_> {
 
     fn next(&mut self) -> Option<ProgramHeader> {
         let i = self.indices.next()?;
-        let elf = &self.elf;
-        // The table was checked to lie inside the file, so the offset is always found.
-        let offset = program_header_offset(elf.phoff, i, elf.phentsize, elf.table_end)?;
-        let ph = &elf.bytes[offset..offset + PHDR_SIZE_BYTES];
+        let headers = &self.headers;
+        // The table was checked to lie inside the head, so the offset is always found.
+        let offset = program_header_offset(headers.phoff, i, headers.phentsize, headers.table_end)?;
+        let ph = &headers.head[offset..offset + PHDR_SIZE_BYTES];
         Some(ProgramHeader {
             kind: u32le(ph, 0),
             flags: u32le(ph, 4),
