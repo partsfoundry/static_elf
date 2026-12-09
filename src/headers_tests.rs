@@ -48,7 +48,7 @@ fn the_headers_alone_give_what_the_whole_file_gives() {
 /// A file laid out with each segment's bytes straight after the table parses whole, and is
 /// refused from its headers, naming the first segment.
 #[test]
-fn a_segment_whose_offset_and_address_differ_in_the_page_is_refused() {
+fn a_segment_whose_offset_and_virtual_address_differ_in_the_page_is_refused() {
     let bytes = Builder::new()
         .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
         .build();
@@ -81,21 +81,17 @@ fn congruence_follows_the_page_size_given() {
 #[test]
 fn congruent_compares_the_offset_within_the_page() {
     let four = PageBytes::FOUR_KIBIBYTES;
-    assert!(congruent_at(0x1234, 0x40_1234, four));
-    assert!(congruent_at(0x5234, 0x40_1234, four));
-    assert!(!congruent_at(0x1234, 0x40_0235, four));
-    assert!(!congruent_at(0x1000, 0x40_0800, four));
-    assert!(congruent_at(0x1000, 0x40_0000, four));
-    assert!(!congruent_at(
+    assert!(crate::parse::is_congruent(0x1234, 0x40_1234, four));
+    assert!(crate::parse::is_congruent(0x5234, 0x40_1234, four));
+    assert!(!crate::parse::is_congruent(0x1234, 0x40_0235, four));
+    assert!(!crate::parse::is_congruent(0x1000, 0x40_0800, four));
+    assert!(crate::parse::is_congruent(0x1000, 0x40_0000, four));
+    assert!(!crate::parse::is_congruent(
         0x1000,
         0x40_0000,
         PageBytes::new(16384).unwrap()
     ));
-    assert!(congruent_at(0, 0, PageBytes::new(1).unwrap()));
-}
-
-fn congruent_at(offset: u64, address: u64, page_bytes: PageBytes) -> bool {
-    crate::parse::congruent(offset, address, page_bytes)
+    assert!(crate::parse::is_congruent(0, 0, PageBytes::new(1).unwrap()));
 }
 
 /// A head that stops short of the table says where the table ends; one that reaches it parses.

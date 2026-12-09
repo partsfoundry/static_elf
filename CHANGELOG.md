@@ -5,12 +5,12 @@ sentence beside it.
 
 ## Unreleased
 
-- `Headers::parse` checks a file's ELF header and program headers from its first bytes and its
-  length, for a reader that streams the file and never holds all of it. It runs every check
-  `Elf::parse` runs that the headers can answer, and refuses a loadable segment whose file offset
-  and address differ modulo the page size (`Error::SegmentNotCongruent`). `Headers::segments`
-  yields the loadable headers as `LoadableHeaders`, and `ProgramHeaders` now comes from either
-  parse. The names `Headers`, `LoadableHeaders`, `SegmentNotCongruent` and
+- `Headers::parse` checks a file's Executable and Linkable Format (ELF) header and program headers
+  from its first bytes and its length, for a reader that streams the file and never holds all of it.
+  It runs every check `Elf::parse` runs that the headers can answer, and refuses a loadable segment
+  whose file offset and address differ modulo the page size (`Error::SegmentNotCongruent`).
+  `Headers::segments` yields the loadable headers as `LoadableHeaders`, and `ProgramHeaders` now
+  comes from either parse. The names `Headers`, `LoadableHeaders`, `SegmentNotCongruent` and
   `Headers::file_size_bytes` are provisional.
 
 ## 0.1.0-pre.2

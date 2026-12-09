@@ -464,7 +464,7 @@ impl<'a> Headers<'a> {
 
             // See `Error::SegmentNotCongruent`.
             if congruence == Congruence::Required
-                && !congruent(seg.offset, seg.virtual_address, page_bytes)
+                && !is_congruent(seg.offset, seg.virtual_address, page_bytes)
             {
                 return Err(Error::SegmentNotCongruent { index: i, offset });
             }
@@ -594,7 +594,7 @@ impl<'a> Headers<'a> {
 
 /// Whether a segment at file offset `offset` and address `virtual_address` puts each byte at the
 /// same place in its page, on pages of `page_bytes`. Loopless so the proofs reach it.
-pub(crate) fn congruent(offset: u64, virtual_address: u64, page_bytes: PageBytes) -> bool {
+pub(crate) fn is_congruent(offset: u64, virtual_address: u64, page_bytes: PageBytes) -> bool {
     (offset ^ virtual_address) & (page_bytes.get() - 1) == 0
 }
 

@@ -4,10 +4,9 @@
 /// Why [`Elf::parse`](crate::Elf::parse), [`Headers::parse`](crate::Headers::parse) or a note
 /// lookup refused a file.
 ///
-/// One enum for the whole crate, since the parse and the note lookup refuse many of the same
-/// things. A variant about a program header carries its `index` in the table and its `offset`, where
-/// it starts in the file; one about a note carries its `offset` inside its segment. A header field
-/// sits at the one offset the ELF format gives it, so its refusal carries none.
+/// One enum for the whole crate, since the parses and the note lookup refuse many of the same
+/// things. A program header's refusal carries its `index` in the table and its `offset` in the
+/// file; a note's carries its `offset` inside its segment. A header field's carries none.
 ///
 /// # Examples
 ///
@@ -200,7 +199,7 @@ pub enum Error {
         offset: usize,
     },
     /// A loadable segment whose file offset and virtual address differ modulo the page size the
-    /// parse was given. The System V ABI requires them equal ("congruent") for every loadable
+    /// parse was given. The System V application binary interface (ABI) requires them equal ("congruent") for every loadable
     /// segment, so that each page of the file lands on one page of memory. Only
     /// [`Headers::parse`](crate::Headers::parse) refuses it; [`Elf::parse`](crate::Elf::parse)
     /// holds the whole file and copies a segment's bytes from wherever they lie.
