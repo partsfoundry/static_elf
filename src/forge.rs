@@ -18,7 +18,7 @@ struct Header {
     virtual_address: u64,
     physical_address: u64,
     bytes: Vec<u8>,
-    memory_bytes: u64,
+    memory_size_bytes: u64,
     alignment: u64,
 }
 
@@ -83,7 +83,7 @@ impl Builder {
             virtual_address: vaddr,
             physical_address: paddr,
             bytes: bytes.to_vec(),
-            memory_bytes: memsz,
+            memory_size_bytes: memsz,
             alignment: 0,
         });
         self
@@ -97,7 +97,7 @@ impl Builder {
             virtual_address: 0,
             physical_address: 0,
             bytes: bytes.to_vec(),
-            memory_bytes: bytes.len() as u64,
+            memory_size_bytes: bytes.len() as u64,
             alignment,
         });
         self
@@ -112,7 +112,7 @@ impl Builder {
             virtual_address: 0,
             physical_address: 0,
             bytes: bytes.to_vec(),
-            memory_bytes: bytes.len() as u64,
+            memory_size_bytes: bytes.len() as u64,
             alignment: 1,
         });
         self
@@ -122,8 +122,8 @@ impl Builder {
     pub(crate) fn build(self) -> Vec<u8> {
         let phnum = self.headers.len();
         let phoff = EHDR_SIZE_BYTES;
-        let entry_bytes = PHDR_SIZE_BYTES + self.header_padding;
-        let mut body_off = EHDR_SIZE_BYTES + phnum * entry_bytes;
+        let entry_size_bytes = PHDR_SIZE_BYTES + self.header_padding;
+        let mut body_off = EHDR_SIZE_BYTES + phnum * entry_size_bytes;
 
         let mut ehdr = vec![0u8; EHDR_SIZE_BYTES];
         ehdr[0..4].copy_from_slice(&self.magic);
@@ -134,13 +134,13 @@ impl Builder {
         ehdr[18..20].copy_from_slice(&self.e_machine.to_le_bytes());
         ehdr[24..32].copy_from_slice(&self.entry.to_le_bytes());
         ehdr[32..40].copy_from_slice(&(phoff as u64).to_le_bytes());
-        ehdr[54..56].copy_from_slice(&(entry_bytes as u16).to_le_bytes());
+        ehdr[54..56].copy_from_slice(&(entry_size_bytes as u16).to_le_bytes());
         ehdr[56..58].copy_from_slice(&(phnum as u16).to_le_bytes());
 
         let mut phdrs = vec![];
         let mut body = vec![];
         for header in &self.headers {
-            let mut ph = vec![0u8; entry_bytes];
+            let mut ph = vec![0u8; entry_size_bytes];
             ph[0..4].copy_from_slice(&header.kind.to_le_bytes());
             ph[4..8].copy_from_slice(&header.flags.to_le_bytes());
             let off = self.lie_about_offset.unwrap_or(body_off as u64);
@@ -149,7 +149,7 @@ impl Builder {
             ph[24..32].copy_from_slice(&header.physical_address.to_le_bytes());
             let fsz = self.lie_about_filesz.unwrap_or(header.bytes.len() as u64);
             ph[32..40].copy_from_slice(&fsz.to_le_bytes());
-            ph[40..48].copy_from_slice(&header.memory_bytes.to_le_bytes());
+            ph[40..48].copy_from_slice(&header.memory_size_bytes.to_le_bytes());
             ph[48..56].copy_from_slice(&header.alignment.to_le_bytes());
             phdrs.extend_from_slice(&ph);
             body.extend_from_slice(&header.bytes);

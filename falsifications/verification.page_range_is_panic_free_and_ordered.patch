@@ -14,7 +14,7 @@ diff --git a/src/segment.rs b/src/segment.rs
 +++ b/src/segment.rs
 @@ -74,7 +74,7 @@
              .virtual_address
-             .saturating_add(self.memory_bytes)
+             .saturating_add(self.memory_size_bytes)
              .div_ceil(page_bytes)
 -            .saturating_mul(page_bytes);
 +            * page_bytes;

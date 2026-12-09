@@ -23,7 +23,7 @@ pub const READABLE: u32 = 4;
 pub struct Segment<'a> {
     pub(crate) virtual_address: u64,
     pub(crate) physical_address: u64,
-    pub(crate) memory_bytes: u64,
+    pub(crate) memory_size_bytes: u64,
     pub(crate) flags: u32,
     pub(crate) offset: u64,
     pub(crate) alignment: u64,
@@ -36,11 +36,11 @@ impl core::fmt::Debug for Segment<'_> {
         f.debug_struct("Segment")
             .field("virtual_address", &self.virtual_address)
             .field("physical_address", &self.physical_address)
-            .field("memory_bytes", &self.memory_bytes)
+            .field("memory_size_bytes", &self.memory_size_bytes)
             .field("flags", &self.flags)
             .field("offset", &self.offset)
             .field("alignment", &self.alignment)
-            .field("file_bytes", &self.data.len())
+            .field("file_size_bytes", &self.data.len())
             .finish()
     }
 }
@@ -68,11 +68,20 @@ impl<'a> Segment<'a> {
         self.physical_address
     }
 
-    /// `p_memsz`: how many bytes of **memory** it occupies. May exceed `data().len()`.
+    /// `p_filesz`: how many bytes of the file the segment holds, the length of
+    /// [`data`](Self::data). Never more than [`memory_size_bytes`](Self::memory_size_bytes).
+    #[doc(alias = "p_filesz")]
+    #[must_use]
+    pub const fn file_size_bytes(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    /// `p_memsz`: how many bytes of **memory** it occupies. May exceed
+    /// [`file_size_bytes`](Self::file_size_bytes).
     #[doc(alias = "p_memsz")]
     #[must_use]
-    pub const fn memory_bytes(&self) -> u64 {
-        self.memory_bytes
+    pub const fn memory_size_bytes(&self) -> u64 {
+        self.memory_size_bytes
     }
 
     /// `p_flags`: [`READABLE`], [`WRITABLE`] and [`EXECUTABLE`], and any other bits the file set.
@@ -101,8 +110,8 @@ impl<'a> Segment<'a> {
         self.alignment
     }
 
-    /// The bytes from the file. `data().len()` is `p_filesz`, which can be less than
-    /// [`memory_bytes`](Self::memory_bytes); the loader must zero the tail, which is `.bss`.
+    /// The bytes from the file. Their count is `p_filesz`, which can be less than
+    /// [`memory_size_bytes`](Self::memory_size_bytes); the loader must zero the tail, which is `.bss`.
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn data(&self) -> &'a [u8] {
@@ -140,7 +149,7 @@ impl<'a> Segment<'a> {
         // rounded end can pass `u64::MAX`. `PageBytes` rules out the zero and the non-power-of-two.
         let end = self
             .virtual_address
-            .saturating_add(self.memory_bytes)
+            .saturating_add(self.memory_size_bytes)
             .div_ceil(page_bytes)
             .saturating_mul(page_bytes);
         start..end

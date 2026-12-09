@@ -7,14 +7,17 @@ harness's cursor is unconstrained, which is the point.
 Expected to fail: the totality claim, as an arithmetic overflow on `name_start + namesz`.
 
 diff --git a/src/note.rs b/src/note.rs
+index 2b513ca..f9aaec3 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -186,7 +186,7 @@
+@@ -216,9 +216,7 @@ fn note_extent(
      if name_start > len {
-         return Err(truncated);
+         return Err(out_of_bounds);
      }
--    let name_end = name_start.checked_add(namesz as usize).ok_or(truncated)?;
+-    let name_end = name_start
+-        .checked_add(namesz as usize)
+-        .ok_or(out_of_bounds)?;
 +    let name_end = name_start + namesz as usize;
-     let desc_start = align_up(name_end, align).ok_or(truncated)?;
-     let desc_end = desc_start.checked_add(descsz as usize).ok_or(truncated)?;
-     let next = align_up(desc_end, align).ok_or(truncated)?;
+     let desc_start = align_up(name_end, align).ok_or(out_of_bounds)?;
+     let desc_end = desc_start
+         .checked_add(descsz as usize)

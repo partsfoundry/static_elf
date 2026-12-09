@@ -59,7 +59,7 @@ fn the_fuzz_seed_is_a_valid_executable() {
     assert!(!seg.is_writable());
     assert!(
         seg.virtual_address() <= elf.entry()
-            && elf.entry() < seg.virtual_address() + seg.memory_bytes(),
+            && elf.entry() < seg.virtual_address() + seg.memory_size_bytes(),
         "the entry point must land inside the executable segment"
     );
 }

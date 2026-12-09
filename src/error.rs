@@ -94,7 +94,7 @@ pub enum Error {
     #[non_exhaustive]
     ProgramHeaderEntryTooSmall {
         /// The `e_phentsize` the file names.
-        entry_bytes: usize,
+        entry_size_bytes: usize,
     },
     /// `e_phoff` does not fit a `usize`, or the end of the program header table does not.
     ProgramHeadersOffsetOverflow,
@@ -105,7 +105,8 @@ pub enum Error {
         /// Where the table ends: the length of a head that holds it.
         needed_bytes: usize,
     },
-    /// More than 64 program headers, the bound on the O(n^2) overlap check.
+    /// More than [`MAXIMUM_PROGRAM_HEADERS`](crate::MAXIMUM_PROGRAM_HEADERS) (64) program headers, the
+    /// bound on the O(n^2) overlap check.
     #[non_exhaustive]
     TooManyProgramHeaders {
         /// The `e_phnum` the file names.
@@ -139,7 +140,7 @@ pub enum Error {
     /// A `PT_LOAD` whose `p_memsz` is 0: a segment of no memory, which maps nothing. OpenBSD's
     /// `sys/kern/exec_elf.c` refuses the same header, beside `p_filesz` larger than `p_memsz`.
     #[non_exhaustive]
-    EmptySegment {
+    MemorySizeZero {
         /// The program header that names the segment, counted from 0.
         index: usize,
         /// Where that program header starts in the file.
@@ -174,7 +175,7 @@ pub enum Error {
         /// Where that program header starts in the file.
         offset: usize,
         /// The earlier one, whose page the later one wants.
-        other_index: usize,
+        earlier_index: usize,
     },
     /// The entry point is not inside the file bytes of any executable segment. Outside every one,
     /// the program cannot start. Inside one but past its `p_filesz`, in the zero-filled tail, it
@@ -202,19 +203,19 @@ pub enum Error {
     /// Machine (LLVM), the compiler toolkit behind Clang, does, which accepts 0 for Linux core
     /// dumps and still accepts 1.
     #[non_exhaustive]
-    BadAlignment {
+    BadNoteSegmentAlignment {
         /// The `p_align` the note segment names.
         alignment: u64,
     },
     /// A note header, name or descriptor (with its padding) runs past the end of its segment.
     #[non_exhaustive]
-    Truncated {
+    NoteOutOfBounds {
         /// Where the note that runs past the end starts, inside its segment.
         offset: usize,
     },
     /// The owner and type asked for appear more than once.
     #[non_exhaustive]
-    Duplicate {
+    DuplicateNote {
         /// Where the second copy starts, inside its segment.
         offset: usize,
     },
@@ -243,9 +244,9 @@ impl core::fmt::Display for Error {
                 f,
                 "program header {index} at byte {offset}: the file carries dynamic linking information"
             ),
-            Error::ProgramHeaderEntryTooSmall { entry_bytes } => write!(
+            Error::ProgramHeaderEntryTooSmall { entry_size_bytes } => write!(
                 f,
-                "a program header entry of {entry_bytes} bytes, smaller than a program header"
+                "a program header entry of {entry_size_bytes} bytes, smaller than a program header"
             ),
             Error::ProgramHeadersOffsetOverflow => {
                 f.write_str("the program header table's offset or end does not fit the target")
@@ -269,9 +270,9 @@ impl core::fmt::Display for Error {
                 f,
                 "program header {index} at byte {offset}: the segment claims less memory than it has bytes on disk"
             ),
-            Error::EmptySegment { index, offset } => write!(
+            Error::MemorySizeZero { index, offset } => write!(
                 f,
-                "program header {index} at byte {offset}: the segment occupies no memory"
+                "program header {index} at byte {offset}: the segment's memory size is 0"
             ),
             Error::WritableAndExecutable { index, offset } => write!(
                 f,
@@ -284,11 +285,11 @@ impl core::fmt::Display for Error {
             Error::SegmentsOverlap {
                 index,
                 offset,
-                other_index,
+                earlier_index,
             } => write!(
                 f,
                 "program header {index} at byte {offset}: the segment wants a page program header \
-                 {other_index} has"
+                 {earlier_index} has"
             ),
             Error::EntryNotExecutable => {
                 f.write_str("the entry point is not inside an executable segment")
@@ -301,15 +302,15 @@ impl core::fmt::Display for Error {
                 f,
                 "program header {index} at byte {offset}: the segment's end, rounded up to a page, overflows"
             ),
-            Error::BadAlignment { alignment } => write!(
+            Error::BadNoteSegmentAlignment { alignment } => write!(
                 f,
                 "a note segment's alignment is {alignment}, not 0, 1, 4 or 8"
             ),
-            Error::Truncated { offset } => write!(
+            Error::NoteOutOfBounds { offset } => write!(
                 f,
                 "the note at byte {offset} of its segment runs past the segment's end"
             ),
-            Error::Duplicate { offset } => write!(
+            Error::DuplicateNote { offset } => write!(
                 f,
                 "the owner and type asked for appear more than once, again at byte {offset} of a \
                  note segment"

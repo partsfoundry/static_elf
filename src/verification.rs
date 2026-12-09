@@ -35,7 +35,7 @@ fn a_passing_check_yields_an_in_bounds_range() {
 
 /// Falsification: replayable `falsifications/verification.a_passing_check_has_no_virtual_address_overflow.patch`
 /// **A passing check guarantees the virtual range does not overflow.** If it returns `Ok`, then
-/// `vaddr + memsz` did not wrap, so the later unchecked `seg.virtual_address + seg.memory_bytes`
+/// `vaddr + memsz` did not wrap, so the later unchecked `seg.virtual_address + seg.memory_size_bytes`
 /// in `validate` cannot panic. This proves the cross-function invariant by hand-off through the
 /// type.
 #[kani::proof]
@@ -50,7 +50,7 @@ fn a_passing_check_has_no_virtual_address_overflow() {
 /// Falsification: replayable `falsifications/verification.page_range_is_panic_free_and_ordered.patch`
 /// **`page_range` is panic-free and ordered for any segment and any page size.** A segment parsed
 /// on one page size may be asked about another, where `parse`'s guarantee does not hold. For every
-/// `virtual_address` and `memory_bytes`, including the near-`u64::MAX` values a hostile file
+/// `virtual_address` and `memory_size_bytes`, including the near-`u64::MAX` values a hostile file
 /// names, and every page size a `PageBytes` can hold (each power of two from 1 to 2^63), the
 /// saturating arithmetic neither panics nor returns an inverted range.
 #[kani::proof]
@@ -58,7 +58,7 @@ fn page_range_is_panic_free_and_ordered() {
     let seg = Segment {
         virtual_address: kani::any(),
         physical_address: kani::any(),
-        memory_bytes: kani::any(),
+        memory_size_bytes: kani::any(),
         flags: kani::any(),
         offset: kani::any(),
         alignment: kani::any(),
@@ -96,23 +96,23 @@ fn a_page_rounded_end_that_passes_is_exact() {
     let seg = Segment {
         virtual_address: kani::any(),
         physical_address: 0,
-        memory_bytes: kani::any(),
+        memory_size_bytes: kani::any(),
         flags: 0,
         offset: 0,
         alignment: 0,
         data: &[],
     };
     let page_bytes = PageBytes::new(1 << (kani::any::<u8>() % 64)).unwrap();
-    if let Some(end) = page_rounded_end(seg.virtual_address, seg.memory_bytes, page_bytes) {
+    if let Some(end) = page_rounded_end(seg.virtual_address, seg.memory_size_bytes, page_bytes) {
         assert!(end % page_bytes.get() == 0);
-        assert!(end - seg.virtual_address >= seg.memory_bytes);
+        assert!(end - seg.virtual_address >= seg.memory_size_bytes);
         assert!(seg.page_range(page_bytes).end == end);
     }
 }
 
 /// Falsification: replayable `falsifications/verification.a_passing_check_has_memory.patch`
 /// **A passing check names a segment of some memory.** If `check_segment_bounds` returns `Ok`,
-/// then `memsz` is not 0, so no `PT_LOAD` that `parse` passes is empty, and every one has a page
+/// then `memsz` is not 0, so no `PT_LOAD` that `parse` passes has a memory size of 0, and every one has a page
 /// range of at least one page. For every file length and field values.
 #[kani::proof]
 fn a_passing_check_has_memory() {

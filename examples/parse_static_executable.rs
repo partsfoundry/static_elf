@@ -38,7 +38,7 @@ fn main() {
             if segment.is_writable() { 'w' } else { '-' },
             if segment.is_executable() { 'x' } else { '-' },
             segment.data().len(),
-            segment.memory_bytes(),
+            segment.memory_size_bytes(),
         );
     }
 }
