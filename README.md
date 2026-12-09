@@ -41,6 +41,28 @@ for segment in elf.segments() {
 `Elf::parse` accepts this build's own machine (`NATIVE_MACHINE`). `Elf::parse_for_machine` names
 another one, and `Elf::parse_with` also names the page size the overlap check rounds to.
 
+### Reading a file a page at a time
+
+A reader that streams a file from a disk or a network, and never holds all of it, parses its
+headers from the first bytes and the file's length. `Headers::parse` runs every check `Elf::parse`
+runs that the headers can answer, and hands back each loadable segment's header. When the first
+bytes stop short of the program header table it answers `ProgramHeadersOutOfBounds` with the length
+it needs, so the reader reads that far and asks again.
+
+```rust,ignore
+use static_elf::Headers;
+
+let headers = Headers::parse(&first_bytes, file_size_bytes)?;
+for segment in headers.segments() {
+    // File bytes `segment.offset()` onward, `segment.file_size_bytes()` of them, belong at
+    // `segment.virtual_address()`; zero the rest of `segment.memory_size_bytes()`.
+}
+```
+
+It also requires each loadable segment's `p_offset` and `p_vaddr` equal modulo the page size, as
+the System V ABI does, so every page of the file lands on one page of memory and the reader can
+place each page as it arrives (`SegmentNotCongruent`). `Headers::parse_with` names the page size.
+
 ### Finding a note
 
 `Elf::note(owner, kind)` returns the descriptor of the one note with that owner and type, or
@@ -113,6 +135,7 @@ policy, with no setting to turn one off.
 | `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` or `PT_DYNAMIC` program header marks a dynamically linked program, which needs a dynamic linker to run. |
 | `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
+| `SegmentNotCongruent` | `Headers::parse` only: a `PT_LOAD` whose `p_offset` and `p_vaddr` differ modulo the page size cannot be placed a page at a time. The System V ABI requires them equal. |
 
 `Error` prints as a sentence and implements `core::error::Error`.
 
@@ -126,9 +149,9 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
   uses compressed instructions. A loader for one calling convention checks it itself.
 - `e_ehsize`. The parse reads the fixed ELF64 header size.
-- `p_align` of a `PT_LOAD`, and the congruence `p_vaddr mod p_align == p_offset mod p_align`. A
-  loader that maps file pages directly, rather than copying them, must check the congruence
-  itself.
+- `p_align` of a `PT_LOAD`. `Elf::parse` does not check that `p_offset` and `p_vaddr` are equal
+  modulo the page size either; `Headers::parse` does. A loader that maps file pages directly,
+  rather than copying them, checks that with `Headers::parse` or itself.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
   `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Only the note lookup
   reads `PT_NOTE` segments; the parse does not.
@@ -169,6 +192,8 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
 - `Elf::parse` checks overlap over `p_vaddr`, not `p_paddr`. A boot loader that places segments
   by physical address must check that their physical ranges are disjoint itself.
 - The machine list is three machines: `aarch64`, `riscv64` and `x86_64`.
+- `Headers::parse` cannot know that the file really has the length it was told. A reader that
+  finds the file ends early stops there.
 - The API may still change before the first release.
 
 ## Minimum Rust version

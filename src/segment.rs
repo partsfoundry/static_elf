@@ -94,8 +94,9 @@ impl<'a> Segment<'a> {
     /// `p_offset`: where the segment's bytes start in the file, the start of
     /// [`data`](Self::data).
     ///
-    /// A loader that maps file pages rather than copying them checks
-    /// `virtual_address() % alignment() == offset() % alignment()` itself; the parse does not.
+    /// A loader that maps file pages rather than copying them needs the offset and
+    /// [`virtual_address`](Self::virtual_address) equal modulo the page size. [`Elf::parse`](crate::Elf::parse) does
+    /// not check that; [`Headers::parse`](crate::Headers::parse) does.
     #[doc(alias = "p_offset")]
     #[must_use]
     pub const fn offset(&self) -> u64 {

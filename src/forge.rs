@@ -40,6 +40,9 @@ pub(crate) struct Builder {
     pub(crate) lie_about_offset: Option<u64>,
     /// Zero bytes after each 56-byte program header, so `e_phentsize` is `56 + header_padding`.
     pub(crate) header_padding: usize,
+    /// Pad the file before each `PT_LOAD` body so its offset equals its address modulo 4 KiB, as
+    /// a linker lays out a program to be loaded a page at a time.
+    pub(crate) congruent: bool,
 }
 
 impl Builder {
@@ -58,6 +61,7 @@ impl Builder {
             lie_about_filesz: None,
             lie_about_offset: None,
             header_padding: 0,
+            congruent: false,
         }
     }
 
@@ -139,7 +143,15 @@ impl Builder {
 
         let mut phdrs = vec![];
         let mut body = vec![];
+        let body_start = body_off;
         for header in &self.headers {
+            if self.congruent && header.kind == PT_LOAD {
+                let page = 4096;
+                let want = (header.virtual_address % page) as usize;
+                let pad = (want + page as usize - body_off % page as usize) % page as usize;
+                body.resize(body_off + pad - body_start, 0);
+                body_off += pad;
+            }
             let mut ph = vec![0u8; entry_size_bytes];
             ph[0..4].copy_from_slice(&header.kind.to_le_bytes());
             ph[4..8].copy_from_slice(&header.flags.to_le_bytes());

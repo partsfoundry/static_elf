@@ -683,6 +683,7 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::EntryNotExecutable,
         Error::VirtualAddressOverflow { index, offset },
         Error::PageRoundedEndOverflow { index, offset },
+        Error::SegmentNotCongruent { index, offset },
         Error::BadNoteSegmentAlignment { alignment: 2 },
         Error::NoteOutOfBounds { offset },
         Error::DuplicateNote { offset },

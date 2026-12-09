@@ -1,7 +1,8 @@
 //! **Why a file was refused**: the one error type of the crate, shared by the parse and the note
 //! lookup.
 
-/// Why [`Elf::parse`](crate::Elf::parse) or a note lookup refused a file.
+/// Why [`Elf::parse`](crate::Elf::parse), [`Headers::parse`](crate::Headers::parse) or a note
+/// lookup refused a file.
 ///
 /// One enum for the whole crate, since the parse and the note lookup refuse many of the same
 /// things. A variant about a program header carries its `index` in the table and its `offset`, where
@@ -198,6 +199,18 @@ pub enum Error {
         /// Where that program header starts in the file.
         offset: usize,
     },
+    /// A loadable segment whose file offset and virtual address differ modulo the page size the
+    /// parse was given. The System V ABI requires them equal ("congruent") for every loadable
+    /// segment, so that each page of the file lands on one page of memory. Only
+    /// [`Headers::parse`](crate::Headers::parse) refuses it; [`Elf::parse`](crate::Elf::parse)
+    /// holds the whole file and copies a segment's bytes from wherever they lie.
+    #[non_exhaustive]
+    SegmentNotCongruent {
+        /// The program header that names the segment, counted from 0.
+        index: usize,
+        /// Where that program header starts in the file.
+        offset: usize,
+    },
     /// A `PT_NOTE` whose `p_align` is not 0, 1, 4 or 8. The reader pads notes to 8 bytes under
     /// `p_align` 8 and to 4 bytes under the other three, as the reader in Low Level Virtual
     /// Machine (LLVM), the compiler toolkit behind Clang, does, which accepts 0 for Linux core
@@ -301,6 +314,10 @@ impl core::fmt::Display for Error {
             Error::PageRoundedEndOverflow { index, offset } => write!(
                 f,
                 "program header {index} at byte {offset}: the segment's end, rounded up to a page, overflows"
+            ),
+            Error::SegmentNotCongruent { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the segment's file offset and address differ within a page"
             ),
             Error::BadNoteSegmentAlignment { alignment } => write!(
                 f,

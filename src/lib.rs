@@ -50,6 +50,8 @@ mod verification;
 #[cfg(test)]
 mod forge;
 #[cfg(test)]
+mod headers_tests;
+#[cfg(test)]
 mod tests;
 
 mod error;
@@ -72,6 +74,8 @@ use machine::EXPECTED_MACHINE;
 pub use machine::NATIVE_MACHINE;
 pub use machine::{MACHINE_AARCH64, MACHINE_RISCV64, MACHINE_X86_64};
 use parse::*;
-pub use parse::{Elf, MAXIMUM_PROGRAM_HEADERS, ProgramHeader, ProgramHeaders, Segments};
+pub use parse::{
+    Elf, Headers, LoadableHeaders, MAXIMUM_PROGRAM_HEADERS, ProgramHeader, ProgramHeaders, Segments,
+};
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
