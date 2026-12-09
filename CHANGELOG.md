@@ -21,7 +21,7 @@ The names round, ratified 2026-12-09 (UTC). Every item below is a rename; no beh
   keep their names. The four carry `#[doc(alias)]` of their `PT_` spelling, and `ProgramHeader`
   carries `Elf64_Phdr`.
 - `Error::SegmentsOverlap::other_index` is `earlier_index`.
-- `Error::VirtualAddressOverflow` is ratified as named.
+- `Error::VirtualAddressOverflow` keeps its name.
 - The bound on program headers is the public constant `MAXIMUM_PROGRAM_HEADERS` (64, alias
   `e_phnum`), where a private `MAXIMUM_PHNUM` stood. Its documentation cites OpenBSD's limit of 32
   and says why this crate allows 64.
