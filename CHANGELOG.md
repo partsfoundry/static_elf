@@ -8,8 +8,8 @@ sentence beside it.
 The names round, ratified 2026-12-09 (UTC). Every item below is a rename; no behavior changes, and
 `Segment::file_size_bytes` is the one addition.
 
-- A count of bytes that a header field gives carries a quantity word before `_bytes`, so it cannot
-  be read as the bytes themselves. `memory_bytes` is `memory_size_bytes` on `Segment` and
+- A count of bytes that a header field gives carries a quantity word before `_bytes`, so a reader
+  cannot mistake it for the bytes themselves. `memory_bytes` is `memory_size_bytes` on `Segment` and
   `ProgramHeader`; `ProgramHeader::file_bytes` and `NoteSegment::bytes` are `file_size_bytes`;
   `Segment` gains `file_size_bytes` beside `data`, which stays. The field of
   `Error::ProgramHeaderEntryTooSmall` is `entry_size_bytes`. `PageBytes` and the `page_bytes`
