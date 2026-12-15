@@ -1,0 +1,36 @@
+# The crates and the project the README's "How it differs from" section makes claims about, each
+# at the version read and the date (UTC) it was read. The template's check holds this file and the
+# section together, and its weekly run opens an issue when a compared crate releases past the
+# version read.
+
+[[crate]]
+name = "object"
+version = "0.41.1"
+read = 2026-12-15
+
+[[crate]]
+name = "goblin"
+version = "0.10.7"
+read = 2026-12-15
+
+[[crate]]
+name = "elf"
+version = "0.8.0"
+read = 2026-12-15
+
+[[crate]]
+name = "xmas-elf"
+version = "0.10.0"
+read = 2026-12-15
+
+[[crate]]
+name = "elfloader"
+version = "0.16.0"
+read = 2026-12-15
+
+# The loader this crate forks, read at its release tag.
+[[project]]
+name = "NuttX"
+repository = "https://github.com/apache/nuttx.git"
+revision = "nuttx-13.1.1"
+read = 2026-12-15
