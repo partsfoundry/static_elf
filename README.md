@@ -200,12 +200,12 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
 
 This crate is a fork of the ELF loader in NuttX. It keeps the front half of that loader and writes
 it in Rust: the header check, the program-header table and the segments a loader maps. It does not
-track upstream, so a change in NuttX does not reach this crate. NuttX `nuttx-13.1.1` reads section
-headers and loads their contents. It accepts `ET_REL`, `ET_DYN` and `ET_EXEC`, applies relocations,
-binds symbols to an export table, and runs its constructors. This crate reads no section
-header, holds no symbol table, applies no relocation and runs no constructor, and it refuses
-`ET_REL` and `ET_DYN`. It validates one static `ET_EXEC` for one machine and hands back the segments
-to map. A caller who wants to read or load any well-formed ELF file, or to relocate one, should use
+track upstream, so a change in NuttX does not reach this crate. NuttX `nuttx-13.1.1` requires a
+section header table and loads an `ET_EXEC` from its sections. It accepts `ET_REL`, `ET_DYN` and
+`ET_EXEC`, applies relocations, binds symbols to an export table, and runs its constructors. This
+crate reads no section header, holds no symbol table, applies no relocation and runs no constructor,
+and it refuses `ET_REL` and `ET_DYN`. It validates one static `ET_EXEC` for one machine and hands
+back the segments to map. A caller who wants to read or load any well-formed ELF file, or to relocate one, should use
 one of the crates below, or NuttX itself, instead.
 
 `object` 0.41.1 reads object files for ELF, Mach-O, Windows Portable Executable (PE) and Common
