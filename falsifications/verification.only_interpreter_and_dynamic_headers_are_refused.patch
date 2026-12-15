@@ -8,9 +8,10 @@ Expected to fail: the harness's `PT_DYNAMIC` arm, which asserts the refusal is
 `NeedsDynamicLinking` naming the header it was given.
 
 diff --git a/src/parse.rs b/src/parse.rs
+index 962d21d..1d36ebe 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -431,7 +431,7 @@ pub(crate) fn check_segment_bounds(
+@@ -934,7 +934,7 @@ pub(crate) fn check_segment_bounds(
  pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) -> Option<Error> {
      match p_type {
          PT_INTERP => Some(Error::NeedsInterpreter { index, offset }),

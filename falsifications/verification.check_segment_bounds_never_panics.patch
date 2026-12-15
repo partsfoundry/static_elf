@@ -9,9 +9,10 @@ huge offset and a huge size. Both numbers come from a file the loader was handed
 crafted binary halting the loader rather than being refused by it.
 
 diff --git a/src/parse.rs b/src/parse.rs
+index 962d21d..0193680 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -377,9 +377,7 @@
+@@ -911,9 +911,7 @@ pub(crate) fn check_segment_bounds(
  
      // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
      // checked rather than trusted.
