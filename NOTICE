@@ -1,0 +1,37 @@
+NOTICE
+
+static_elf
+https://github.com/partsfoundry/static_elf
+
+This repository carries a Rust fork of the ELF loader in Apache NuttX. The Apache License, version
+2.0, asks a change to a derived file to carry a notice of the change, and this file is that notice.
+
+    Upstream project:  Apache NuttX
+    Upstream source:   https://github.com/apache/nuttx
+    Revision forked:   nuttx-13.1.1
+    Upstream license:  Apache License, Version 2.0
+
+This repository's own license is MIT OR Apache-2.0. LICENSE-MIT and LICENSE-APACHE carry it.
+
+Changes in the derived files
+
+    The derived files rewrite the front half of that loader in Rust for a no_std crate: the header
+    check of an Executable and Linkable Format (ELF) file, the program-header table, and the segment
+    view of a loadable program header. They read program headers and never section headers, apply
+    no relocation, hold no symbol table, run no constructor and map nothing. Each derived file also
+    carries a one-line change notice at its top.
+
+The derived files
+
+    src/machine.rs    the machine check of the header
+    src/parse.rs      the header check, the program-header table and the bounds checks on a segment
+    src/segment.rs    the segment view of a loadable program header
+
+What makes a file derived
+
+    A file derives from NuttX when it carries one of the three parts this repository keeps from
+    that loader: the ELF header check, the program-header table, or the segment view of a loadable
+    program header. A file about anything else, such as the note lookup, the error vocabulary, the
+    tests or the proofs, derives nothing and carries no notice. A file that carries one of the
+    three parts joins the list above and gains the one-line notice, even where it also carries work
+    this repository added, as src/segment.rs carries the page range.

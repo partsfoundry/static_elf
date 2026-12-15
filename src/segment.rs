@@ -1,3 +1,4 @@
+// Derived from the ELF loader in Apache NuttX and changed for static_elf; see NOTICE.
 //! **A loadable segment**: its permission bits, and what the loader reads off one.
 
 /// `p_type`: a segment the loader must actually put in memory. The only one we care about.
