@@ -1,3 +1,4 @@
+// Derived from the ELF loader in Apache NuttX and changed for static_elf; see NOTICE.
 //! **Which machine an ELF file may be for**: the `e_machine` values this crate names, the one
 //! [`Elf::parse`](crate::Elf::parse) accepts, and the test support that holds the check symmetric.
 

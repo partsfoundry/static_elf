@@ -1,3 +1,4 @@
+// Derived from the ELF loader in Apache NuttX and changed for static_elf; see NOTICE.
 //! **The parse**: the ELF64 header and program-header table, checked before anything is loaded,
 //! and the little-endian reads it is built from.
 
