@@ -10,9 +10,10 @@ file and running past its end, where `segment_at` then slices `bytes[p_offset..e
 buffer the loader read.
 
 diff --git a/src/parse.rs b/src/parse.rs
+index 962d21d..2c5cc8b 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -380,7 +380,7 @@
+@@ -914,7 +914,7 @@ pub(crate) fn check_segment_bounds(
      let end = p_offset
          .checked_add(filesz)
          .ok_or(SegmentCause::OffsetOverflow)?;

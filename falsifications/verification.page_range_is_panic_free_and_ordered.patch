@@ -10,9 +10,10 @@ Expected to fail: the panic-free half of the claim, as an arithmetic overflow, a
 not fit. `Segment` is `pub`, so it must hold without `parse`'s guarantees.
 
 diff --git a/src/segment.rs b/src/segment.rs
+index dac8d19..019b652 100644
 --- a/src/segment.rs
 +++ b/src/segment.rs
-@@ -74,7 +74,7 @@
+@@ -153,7 +153,7 @@ impl<'a> Segment<'a> {
              .virtual_address
              .saturating_add(self.memory_size_bytes)
              .div_ceil(page_bytes)

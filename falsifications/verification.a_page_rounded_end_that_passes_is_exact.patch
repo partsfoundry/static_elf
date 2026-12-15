@@ -9,9 +9,10 @@ size. The parse would then accept a segment in the last page, and `page_range` w
 end to a value that is not page-aligned.
 
 diff --git a/src/parse.rs b/src/parse.rs
+index 962d21d..2b5a6ac 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -421,9 +421,8 @@
+@@ -968,9 +968,8 @@ impl SegmentCause {
  /// Loopless so the proofs reach it. A segment it passes has a page range whose end is exact on
  /// that page size, never saturated.
  pub(crate) fn page_rounded_end(vaddr: u64, memsz: u64, page_bytes: PageBytes) -> Option<u64> {
