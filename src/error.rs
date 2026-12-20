@@ -16,10 +16,9 @@
 /// #     const EHDR: usize = 64; const PHDR: usize = 56;
 /// #     let mut v = vec![0u8; EHDR + PHDR + 16]; // 16 bytes of segment body
 /// #     v[0..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
-/// #     v[4] = 2; v[5] = 1; v[6] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT
+/// #     v[4] = 2; v[5] = 1; v[6] = 1; v[20] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT, e_version
 /// #     v[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
 /// #     v[18..20].copy_from_slice(&NATIVE_MACHINE.to_le_bytes());
-/// #     v[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
 /// #     v[24..32].copy_from_slice(&entry.to_le_bytes()); // e_entry
 /// #     v[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes()); // e_phoff
 /// #     v[54..56].copy_from_slice(&(PHDR as u16).to_le_bytes()); v[56] = 1; // e_phentsize, e_phnum

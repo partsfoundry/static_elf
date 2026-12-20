@@ -53,10 +53,9 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 ///     const EHDR: usize = 64; const PHDR: usize = 56;
 ///     let mut v = vec![0u8; EHDR + PHDR + 16]; // 16 bytes of segment body
 ///     v[0..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
-///     v[4] = 2; v[5] = 1; v[6] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT
+///     v[4] = 2; v[5] = 1; v[6] = 1; v[20] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT, e_version
 ///     v[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
 ///     v[18..20].copy_from_slice(&NATIVE_MACHINE.to_le_bytes());
-///     v[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
 ///     v[24..32].copy_from_slice(&entry.to_le_bytes()); // e_entry
 ///     v[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes()); // e_phoff
 ///     v[54..56].copy_from_slice(&(PHDR as u16).to_le_bytes()); // e_phentsize
@@ -261,13 +260,12 @@ struct Load {
 /// its length**, for a reader that streams the file and never holds all of it.
 ///
 /// [`Headers::parse`] runs every check [`Elf::parse`] runs that the headers alone can answer: the
-/// header, the machine, the file type, the dynamic linking refusals, every loadable segment's
-/// bounds against the length given and every `PT_NOTE` segment's, each loadable segment's
-/// permissions and address arithmetic, the overlap check and the entry point. It adds one: each
-/// loadable segment's file offset and virtual address must be equal modulo the page size, as the
-/// System V ABI requires of a loadable segment. That is what
-/// lets a reader take the file a page at a time and put each page where it belongs, or map the
-/// file's pages, without holding a segment's bytes anywhere else first.
+/// header, the machine, the file type, the dynamic linking refusals, every loadable and `PT_NOTE`
+/// segment's bounds against the length given, each loadable segment's permissions and address
+/// arithmetic, the overlap check and the entry point. It adds one: each loadable segment's file
+/// offset and virtual address must be equal modulo the page size, as the System V ABI requires.
+/// That is what lets a reader take the file a page at a time and put each page where it belongs,
+/// or map the file's pages, without holding a segment's bytes anywhere else first.
 ///
 /// Every value it hands back passed those checks, so a reader that then streams the rest of the
 /// file can trust where each segment's bytes lie. It cannot check that the file really has the
