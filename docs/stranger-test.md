@@ -28,5 +28,6 @@ without opening a source file. It found four false statements: the README said t
 file that names an interpreter, and at that commit it did not; `BadVersion` named `e_version` and checks
 `EI_VERSION`; the policy table left out `SegmentUnreachable`; and the README had each falsification
 record fail at its own assertion, and the one tried fails at an overflow check. The same pull
-request corrects all four and fills the gaps it found. Six questions about behavior stay open.
-The test passes. The full record is in [the run appendix](stranger-test-run-2026-12-01.md).
+request corrects all four and fills the gaps it found. The questions about behavior are answered in
+[the run appendix](stranger-test-run-2026-12-01.md), each with its citation. The test passes. That
+appendix is the full record.
