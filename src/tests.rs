@@ -38,9 +38,10 @@ fn a_good_binary_parses() {
 #[test]
 fn a_segment_reads_back_its_file_offset_and_alignment() {
     let mut bytes = good();
-    // The second program header's `p_align`, at byte 48 of the header that starts at 64 + 56.
-    let second = 64 + PHDR_SIZE_BYTES;
-    bytes[second + 48..second + 56].copy_from_slice(&0x1000u64.to_le_bytes());
+    // The data segment's program header's `p_align`, at byte 48 of the header that starts at 64 + 56.
+    let data_header_offset = 64 + PHDR_SIZE_BYTES;
+    bytes[data_header_offset + 48..data_header_offset + 56]
+        .copy_from_slice(&0x1000u64.to_le_bytes());
     let elf = Elf::parse(&bytes).unwrap();
     for seg in elf.segments() {
         let start = seg.offset() as usize;
