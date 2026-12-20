@@ -12,6 +12,8 @@ sentence beside it.
   `Headers::segments` yields the loadable headers as `LoadableHeaders`, and `ProgramHeaders` now
   comes from either parse. The names `Headers`, `LoadableHeaders`, `SegmentNotCongruent` and
   `Headers::file_size_bytes` are provisional.
+- `Elf::parse` and `Headers::parse` refuse a file whose 32-bit `e_version` is not 1 as
+  `Error::BadVersion`, beside `EI_VERSION`.
 
 ## 0.1.0-pre.2
 

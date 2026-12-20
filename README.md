@@ -118,8 +118,9 @@ checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` take
 ## What it refuses, and why
 
 The parse refuses a malformed file: one that is too short or has the wrong magic, class, byte
-order, version (`EI_VERSION` in `e_ident`) or machine. It also refuses a file whose program header
-table runs past its end or declares entries shorter than 56 bytes (`ProgramHeadersOutOfBounds`).
+order, version (`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine. It
+also refuses a file whose program header table runs past its end or declares entries shorter than
+56 bytes (`ProgramHeadersOutOfBounds`).
 It refuses a `PT_LOAD` whose file bytes run past the end (`SegmentOutOfBounds`), one whose
 `p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
 `p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
@@ -144,8 +145,6 @@ policy, with no setting to turn one off.
 The parse reads none of these fields. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
-- `e_version`, the 32-bit version field at offset 20. The version check reads `EI_VERSION` in
-  `e_ident`.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
   uses compressed instructions. A loader for one calling convention checks it itself.
 - `e_ehsize`. The parse reads the fixed ELF64 header size.

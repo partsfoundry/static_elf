@@ -56,6 +56,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 ///     v[4] = 2; v[5] = 1; v[6] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT
 ///     v[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
 ///     v[18..20].copy_from_slice(&NATIVE_MACHINE.to_le_bytes());
+///     v[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
 ///     v[24..32].copy_from_slice(&entry.to_le_bytes()); // e_entry
 ///     v[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes()); // e_phoff
 ///     v[54..56].copy_from_slice(&(PHDR as u16).to_le_bytes()); // e_phentsize
@@ -398,6 +399,9 @@ impl<'a> Headers<'a> {
             return Err(Error::NotLittleEndian);
         }
         if head[6] != EV_CURRENT {
+            return Err(Error::BadVersion);
+        }
+        if u32le(head, 20) != u32::from(EV_CURRENT) {
             return Err(Error::BadVersion);
         }
 

@@ -534,6 +534,35 @@ fn junk_is_refused() {
     assert_eq!(Elf::parse(&b.build()).err(), Some(Error::NotLittleEndian));
 }
 
+/// **Both version fields must say 1.** `EI_VERSION` in `e_ident` and the 32-bit `e_version` at
+/// offset 20 are separate fields, and a file must carry 1 in each: a reader that checks one and
+/// passes a file whose other field is 0 or arbitrary trusts a header the file did not write.
+#[test]
+fn both_version_fields_must_say_one() {
+    let with = |e_version: u32, version: u8| {
+        let mut b = Builder::new().seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16);
+        b.e_version = e_version;
+        b.version = version;
+        b.congruent = true;
+        b.build()
+    };
+
+    for bytes in [with(0, EV_CURRENT), with(0xdead_beef, EV_CURRENT)] {
+        assert_eq!(Elf::parse(&bytes).err(), Some(Error::BadVersion));
+        assert_eq!(
+            Headers::parse(&bytes, bytes.len() as u64).err(),
+            Some(Error::BadVersion)
+        );
+    }
+
+    let bytes = with(1, EV_CURRENT);
+    assert!(Elf::parse(&bytes).is_ok());
+    assert!(Headers::parse(&bytes, bytes.len() as u64).is_ok());
+
+    let bytes = with(1, 0);
+    assert_eq!(Elf::parse(&bytes).err(), Some(Error::BadVersion));
+}
+
 /// A shell script, a JPEG (Joint Photographic Experts Group) image, and a flat kernel image are all not-an-ELF.
 #[test]
 fn a_file_that_is_not_an_elf_at_all_is_refused() {

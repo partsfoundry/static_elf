@@ -31,6 +31,7 @@ pub(crate) struct Builder {
     pub(crate) class: u8,
     pub(crate) data: u8,
     pub(crate) version: u8,
+    pub(crate) e_version: u32,
     pub(crate) magic: [u8; 4],
     pub(crate) entry: u64,
     headers: Vec<Header>,
@@ -55,6 +56,7 @@ impl Builder {
             class: ELFCLASS64,
             data: ELFDATA2LSB,
             version: EV_CURRENT,
+            e_version: 1,
             magic: MAGIC,
             entry: 0x40_0000,
             headers: vec![],
@@ -136,6 +138,7 @@ impl Builder {
         ehdr[6] = self.version;
         ehdr[16..18].copy_from_slice(&self.e_type.to_le_bytes());
         ehdr[18..20].copy_from_slice(&self.e_machine.to_le_bytes());
+        ehdr[20..24].copy_from_slice(&self.e_version.to_le_bytes());
         ehdr[24..32].copy_from_slice(&self.entry.to_le_bytes());
         ehdr[32..40].copy_from_slice(&(phoff as u64).to_le_bytes());
         ehdr[54..56].copy_from_slice(&(entry_size_bytes as u16).to_le_bytes());

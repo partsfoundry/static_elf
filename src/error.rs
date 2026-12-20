@@ -19,6 +19,7 @@
 /// #     v[4] = 2; v[5] = 1; v[6] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT
 /// #     v[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
 /// #     v[18..20].copy_from_slice(&NATIVE_MACHINE.to_le_bytes());
+/// #     v[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
 /// #     v[24..32].copy_from_slice(&entry.to_le_bytes()); // e_entry
 /// #     v[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes()); // e_phoff
 /// #     v[54..56].copy_from_slice(&(PHDR as u16).to_le_bytes()); v[56] = 1; // e_phentsize, e_phnum
@@ -53,8 +54,7 @@ pub enum Error {
     Not64Bit,
     /// Big-endian. `aarch64` can be, and the crate reads little-endian only.
     NotLittleEndian,
-    /// `EI_VERSION`, byte 6 of `e_ident`, is not 1. The 32-bit `e_version` field at offset 20 is
-    /// not read.
+    /// `EI_VERSION`, byte 6 of `e_ident`, or the 32-bit `e_version` field at offset 20 is not 1.
     BadVersion,
     /// `e_machine` is not the machine asked for: a riscv binary handed to an `aarch64` loader, say,
     /// caught here rather than as an illegal-instruction fault when the program starts.
