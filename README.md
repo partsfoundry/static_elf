@@ -123,9 +123,9 @@ The parse refuses a malformed file: one that is too short or has the wrong magic
 order, version (`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine. It
 also refuses a file whose program header table runs past its end or declares entries shorter than
 56 bytes (`ProgramHeadersOutOfBounds`).
-It refuses a `PT_LOAD` or `PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`) or
-whose `p_offset` and `p_filesz` do not fit the target (`SegmentOffsetOverflow`), a `PT_LOAD` whose
-`p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
+It refuses a `PT_LOAD` or `PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`), or
+whose `p_offset` and `p_filesz` do not fit the target (`SegmentOffsetOverflow`). It refuses a
+`PT_LOAD` whose `p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
 `p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
 policy, with no setting to turn one off.
 

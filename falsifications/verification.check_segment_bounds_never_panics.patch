@@ -8,11 +8,13 @@ Expected to fail: the totality claim, as an arithmetic overflow, on a program he
 huge offset and a huge size. Both numbers come from a file the loader was handed, so this is a
 crafted binary halting the loader rather than being refused by it.
 
+Region: 1 src/parse.rs check_segment_bounds sha256:9e6d2dd09b2f44cc91ffd5db11b1d1caf74380914b1a05094c053e1606167727
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..0193680 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -911,9 +911,7 @@ pub(crate) fn check_segment_bounds(
+@@ -947,9 +947,7 @@
  
      // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
      // checked rather than trusted.

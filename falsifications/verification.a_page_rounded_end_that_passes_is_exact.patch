@@ -8,11 +8,13 @@ Expected to fail: the whole-pages claim, on a segment whose end is not a multipl
 size. The parse would then accept a segment in the last page, and `page_range` would saturate its
 end to a value that is not page-aligned.
 
+Region: 1 src/parse.rs page_rounded_end sha256:03ef5fed1b0a0efdc9469bb9270bc58360893f43ddc60ce839aaf5fa1e564f78
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..2b5a6ac 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -968,9 +968,8 @@ impl SegmentCause {
+@@ -1004,9 +1004,8 @@
  /// Loopless so the proofs reach it. A segment it passes has a page range whose end is exact on
  /// that page size, never saturated.
  pub(crate) fn page_rounded_end(vaddr: u64, memsz: u64, page_bytes: PageBytes) -> Option<u64> {

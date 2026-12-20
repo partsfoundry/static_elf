@@ -9,11 +9,13 @@ Expected to fail: the harness's `assert!(vaddr.checked_add(memsz).is_some())`, o
 whose virtual range wraps, which is a crafted binary panicking the loader in the code that
 trusts this function.
 
+Region: 1 src/parse.rs check_segment_bounds sha256:a941779fd2991de44de1a12de2ff4f934ec1aaac991c473e93a8ebeb28aee24b
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..07001b8 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -921,10 +921,6 @@ pub(crate) fn check_segment_bounds(
+@@ -957,10 +957,6 @@
      // The virtual range must not overflow: `vaddr + memsz` feeds the entry check and `page_range`,
      // and a near-`u64::MAX` memsz would wrap them, a PANIC under the dev profile's overflow checks,
      // i.e. a crafted binary halting the loader that was handed it.
