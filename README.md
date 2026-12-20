@@ -35,8 +35,9 @@ for segment in elf.segments() {
 ```
 
 `Elf::program_headers` yields every program header, among them the `PT_TLS` template and the
-`PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checked
-`PT_LOAD` headers only, so the other headers hold the raw fields the file wrote.
+`PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checks a
+`PT_LOAD` header in full and the file range of every `PT_NOTE` header, while the other headers hold
+the raw fields the file wrote and may name bytes past the end of the file.
 
 `Elf::parse` accepts this build's own machine (`NATIVE_MACHINE`). `Elf::parse_for_machine` names
 another one, and `Elf::parse_with` also names the page size the overlap check rounds to.
@@ -73,8 +74,9 @@ that took the last would disagree about the file. Here is a lookup:
 let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
 ```
 
-The parse checks `PT_LOAD` segments only, so a `PT_NOTE` segment that runs past the end of the
-file passes it, and the lookup then refuses it as `Error::SegmentOutOfBounds`.
+The parse checks every `PT_NOTE` segment's `p_offset` and `p_filesz` against the file's length,
+refusing one that runs past the end as `Error::SegmentOutOfBounds` or whose range does not fit as
+`Error::SegmentOffsetOverflow`.
 
 A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table order, to
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
@@ -121,7 +123,8 @@ The parse refuses a malformed file: one that is too short or has the wrong magic
 order, version (`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine. It
 also refuses a file whose program header table runs past its end or declares entries shorter than
 56 bytes (`ProgramHeadersOutOfBounds`).
-It refuses a `PT_LOAD` whose file bytes run past the end (`SegmentOutOfBounds`), one whose
+It refuses a `PT_LOAD` or `PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`) or
+whose `p_offset` and `p_filesz` do not fit the target (`SegmentOffsetOverflow`), a `PT_LOAD` whose
 `p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
 `p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
 policy, with no setting to turn one off.
@@ -152,8 +155,9 @@ The parse reads none of these fields. For a loader that copies file bytes into f
   modulo the page size either; `Headers::parse` does. A loader that maps file pages directly,
   rather than copying them, checks that with `Headers::parse` or itself.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
-  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Only the note lookup
-  reads `PT_NOTE` segments; the parse does not.
+  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Of `PT_NOTE` the parse
+  reads `p_offset` and `p_filesz` to check the range, and the note lookup reads the segment's
+  contents and `p_align`.
 - Section headers, of any kind.
 
 ## Building, testing and proving
