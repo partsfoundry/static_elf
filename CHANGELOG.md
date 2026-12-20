@@ -14,6 +14,7 @@ sentence beside it.
   `Headers::file_size_bytes` are provisional.
 - `Elf::parse` and `Headers::parse` refuse a file whose 32-bit `e_version` is not 1 as
   `Error::BadVersion`, beside `EI_VERSION`.
+- The minimum Rust version is 1.85.
 
 ## 0.1.0-pre.2
 
