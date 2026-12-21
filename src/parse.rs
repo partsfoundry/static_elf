@@ -53,7 +53,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 ///     const EHDR: usize = 64; const PHDR: usize = 56;
 ///     let mut v = vec![0u8; EHDR + PHDR + 16]; // 16 bytes of segment body
 ///     v[0..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
-///     v[4] = 2; v[5] = 1; v[6] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT
+///     v[4] = 2; v[5] = 1; v[6] = 1; v[20] = 1; // ELFCLASS64, ELFDATA2LSB, EV_CURRENT, e_version
 ///     v[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
 ///     v[18..20].copy_from_slice(&NATIVE_MACHINE.to_le_bytes());
 ///     v[24..32].copy_from_slice(&entry.to_le_bytes()); // e_entry
@@ -98,9 +98,10 @@ impl core::fmt::Debug for Elf<'_> {
 }
 
 impl<'a> Elf<'a> {
-    /// Validate the whole file up front: header, program header table bounds, and every segment's
-    /// bounds, permissions and address arithmetic. A `Ok(Elf)` has nothing left to check; every
-    /// later accessor and [`segments`](Self::segments) iteration step trusts this pass completely.
+    /// Validate the whole file up front: header, program header table bounds, and every `PT_LOAD`
+    /// segment's bounds, permissions and address arithmetic, and every `PT_NOTE` segment's file
+    /// bounds. A `Ok(Elf)` has nothing left to check; every later accessor and
+    /// [`segments`](Self::segments) iteration step trusts this pass completely.
     ///
     /// The file must be for this build's own machine, [`NATIVE_MACHINE`]; a file for any other
     /// machine is [`Error::WrongMachine`]. [`parse_for_machine`](Self::parse_for_machine) names the
@@ -229,8 +230,9 @@ impl<'a> Elf<'a> {
     /// [`segments`](Self::segments) yields, and also a `PT_TLS` or a `PT_GNU_STACK`, which a
     /// loader that sets up thread-local storage or the stack reads.
     ///
-    /// Only the `PT_LOAD` headers are checked, so a header of another type reports the raw fields
-    /// the file holds, and none of it has been checked against the file's length.
+    /// A `PT_LOAD` header is checked in full, and a `PT_NOTE` header's `p_offset` and `p_filesz`
+    /// are checked against the file's length. A header of another type reports the raw fields the
+    /// file holds, and may name bytes past the end of the file.
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         self.headers.program_headers()
     }
@@ -258,12 +260,12 @@ struct Load {
 /// its length**, for a reader that streams the file and never holds all of it.
 ///
 /// [`Headers::parse`] runs every check [`Elf::parse`] runs that the headers alone can answer: the
-/// header, the machine, the file type, the dynamic linking refusals, every loadable segment's
-/// bounds against the length given, its permissions, its address arithmetic, the overlap check and
-/// the entry point. It adds one: each loadable segment's file offset and virtual address must be
-/// equal modulo the page size, as the System V ABI requires of a loadable segment. That is what
-/// lets a reader take the file a page at a time and put each page where it belongs, or map the
-/// file's pages, without holding a segment's bytes anywhere else first.
+/// header, the machine, the file type, the dynamic linking refusals, every loadable and `PT_NOTE`
+/// segment's bounds against the length given, each loadable segment's permissions and address
+/// arithmetic, the overlap check and the entry point. It adds one: each loadable segment's file
+/// offset and virtual address must be equal modulo the page size, as the System V ABI requires.
+/// That is what lets a reader take the file a page at a time and put each page where it belongs,
+/// or map the file's pages, without holding a segment's bytes anywhere else first.
 ///
 /// Every value it hands back passed those checks, so a reader that then streams the rest of the
 /// file can trust where each segment's bytes lie. It cannot check that the file really has the
@@ -400,6 +402,9 @@ impl<'a> Headers<'a> {
         if head[6] != EV_CURRENT {
             return Err(Error::BadVersion);
         }
+        if u32le(head, 20) != u32::from(EV_CURRENT) {
+            return Err(Error::BadVersion);
+        }
 
         let e_type = u16le(head, 16);
         let e_machine = u16le(head, 18);
@@ -442,6 +447,8 @@ impl<'a> Headers<'a> {
             if let Some(refusal) = self.dynamic_linking_at(i)? {
                 return Err(refusal);
             }
+            // A `PT_NOTE` whose file range lies past the file, refused before an accessor sees it.
+            self.note_at(i)?;
             let Some(load) = self.load_at(i)? else {
                 continue;
             };
@@ -510,6 +517,31 @@ impl<'a> Headers<'a> {
             },
         )?;
         Ok(dynamic_linking_refusal(u32le(self.head, offset), i, offset))
+    }
+
+    /// The refusal the `i`th program header earns if it is a `PT_NOTE` whose file range runs past
+    /// the file's length or does not fit a `usize`.
+    fn note_at(&self, i: usize) -> Result<(), Error> {
+        let off = program_header_offset(self.phoff, i, self.phentsize, self.table_end).ok_or(
+            Error::ProgramHeadersOutOfBounds {
+                needed_bytes: self.table_end,
+            },
+        )?;
+        let ph = &self.head[off..off + PHDR_SIZE_BYTES];
+
+        if u32le(ph, 0) != crate::note::PT_NOTE {
+            return Ok(());
+        }
+
+        let offset = self.phoff + i * self.phentsize;
+        let overflow = Error::SegmentOffsetOverflow { index: i, offset };
+        let start = usize::try_from(u64le(ph, 8)).map_err(|_| overflow)?;
+        let size = usize::try_from(u64le(ph, 32)).map_err(|_| overflow)?;
+        let end = start.checked_add(size).ok_or(overflow)?;
+        if end > self.file_size_bytes {
+            return Err(Error::SegmentOutOfBounds { index: i, offset });
+        }
+        Ok(())
     }
 
     /// The `i`th program header, if it is a `PT_LOAD`, checked against the file's length.
@@ -584,7 +616,8 @@ impl<'a> Headers<'a> {
     }
 
     /// Every program header in file order, whatever its type, as
-    /// [`Elf::program_headers`] gives them. Only the `PT_LOAD` headers are checked.
+    /// [`Elf::program_headers`] gives them. A `PT_LOAD` header is checked in full, and a
+    /// `PT_NOTE` header's `p_offset` and `p_filesz` are checked against the file's length.
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         ProgramHeaders {
             headers: *self,
@@ -723,9 +756,10 @@ impl Iterator for ProgramHeaders<'_> {
 /// `sys/exec_elf.h`).
 ///
 /// [`Elf::program_headers`] yields one for every header, among them the ones a loader acts on
-/// besides `PT_LOAD`: `PT_TLS` and `PT_GNU_STACK`. The parse checked a `PT_LOAD` header and no
-/// other, so a value here is the raw field, and a header of another type may name bytes past the
-/// end of the file. Its fields are private behind accessors, so a later version can carry more.
+/// besides `PT_LOAD`: `PT_TLS` and `PT_GNU_STACK`. The parse checks a `PT_LOAD` header in full and
+/// the file range of a `PT_NOTE` header, and a value here for another type is the raw field, so a
+/// header of another type may name bytes past the end of the file. Its fields are private behind
+/// accessors, so a later version can carry more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(alias = "Elf64_Phdr")]
 pub struct ProgramHeader {

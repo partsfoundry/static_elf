@@ -221,3 +221,43 @@ fn the_loadable_headers_skip_the_others() {
     assert_eq!(loads.len(), 1);
     assert_eq!(loads[0].virtual_address(), 0x40_0000);
 }
+
+/// A `PT_NOTE` of one bare note header: `namesz` 0, `descsz` 0 and type 1.
+const BARE_NOTE: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+
+/// A `PT_NOTE` whose range runs past the file is refused from the headers alone, as the whole file
+/// refuses it, and an in-range one parses beside the `PT_LOAD`.
+#[test]
+fn a_note_segment_outside_the_file_is_refused_by_the_headers() {
+    let mut builder = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .note_segment(4, &BARE_NOTE);
+    builder.congruent = true;
+    let bytes = builder.build();
+    let len = bytes.len() as u64;
+    let ph = 64 + PHDR_SIZE_BYTES;
+
+    let headers = Headers::parse(&bytes, len).expect("an in-range PT_NOTE parses");
+    let kinds: Vec<u32> = headers.program_headers().map(|h| h.kind()).collect();
+    assert_eq!(kinds, [ProgramHeader::LOAD, ProgramHeader::NOTE]);
+
+    let mut past_the_end = bytes.clone();
+    past_the_end[ph + 8..ph + 16].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+    assert_eq!(
+        Headers::parse(&past_the_end, len).err(),
+        Some(Error::SegmentOutOfBounds {
+            index: 1,
+            offset: ph
+        })
+    );
+
+    let mut overflowing = bytes.clone();
+    overflowing[ph + 8..ph + 16].copy_from_slice(&(u64::MAX - 2).to_le_bytes());
+    assert_eq!(
+        Headers::parse(&overflowing, len).err(),
+        Some(Error::SegmentOffsetOverflow {
+            index: 1,
+            offset: ph
+        })
+    );
+}

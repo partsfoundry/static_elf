@@ -367,13 +367,16 @@ impl<'a> Elf<'a> {
     /// for. Two readers of one file that took different copies would disagree about what the file
     /// says, so the ambiguity is refused rather than resolved.
     ///
-    /// The parse does not check `PT_NOTE` segments, so a parsed file whose note segment runs past
-    /// its end gets [`Error::SegmentOutOfBounds`] here.
+    /// [`Elf::parse`] and [`Headers::parse`](crate::Headers::parse) check every `PT_NOTE`
+    /// segment's `p_offset` and `p_filesz` against the file's length, refusing one that runs past
+    /// the end as [`Error::SegmentOutOfBounds`] or whose range does not fit as
+    /// [`Error::SegmentOffsetOverflow`], so a parsed file needs no segment-bounds refusal here.
     ///
     /// # Errors
     ///
-    /// The refusals of [`NoteSegment::range`] and [`NoteSearch::segment`]. The header refusals of
-    /// [`NoteSegments::from_head`] cannot arise for a file the parse accepted.
+    /// [`Error::BadNoteSegmentAlignment`], [`Error::NoteOutOfBounds`] and
+    /// [`Error::DuplicateNote`]. The header refusals of [`NoteSegments::from_head`] and the range
+    /// refusals of [`NoteSegment::range`] cannot arise for a file the parse accepted.
     ///
     /// # Examples
     ///
@@ -683,7 +686,15 @@ mod tests {
         let past_the_end = bytes.len() as u64;
         bytes[ph + 8..ph + 16].copy_from_slice(&past_the_end.to_le_bytes());
         assert_eq!(
-            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Elf::parse(&bytes).err(),
+            Some(Error::SegmentOutOfBounds {
+                index: 1,
+                offset: ph
+            })
+        );
+        let seg = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        assert_eq!(
+            seg.range(bytes.len()),
             Err(Error::SegmentOutOfBounds {
                 index: 1,
                 offset: ph
@@ -691,7 +702,15 @@ mod tests {
         );
         bytes[ph + 8..ph + 16].copy_from_slice(&(u64::MAX - 2).to_le_bytes());
         assert_eq!(
-            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Elf::parse(&bytes).err(),
+            Some(Error::SegmentOffsetOverflow {
+                index: 1,
+                offset: ph
+            })
+        );
+        let seg = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        assert_eq!(
+            seg.range(bytes.len()),
             Err(Error::SegmentOffsetOverflow {
                 index: 1,
                 offset: ph

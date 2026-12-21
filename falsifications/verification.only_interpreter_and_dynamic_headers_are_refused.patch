@@ -7,11 +7,13 @@ the caller is told the file names an interpreter it does not name.
 Expected to fail: the harness's `PT_DYNAMIC` arm, which asserts the refusal is
 `NeedsDynamicLinking` naming the header it was given.
 
+Region: 1 src/parse.rs dynamic_linking_refusal sha256:d7dbe528ce72f57af9f81a11ca7f380d91bb9a665dc27278b2a63097d902a4c9
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..1d36ebe 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -934,7 +934,7 @@ pub(crate) fn check_segment_bounds(
+@@ -970,7 +970,7 @@
  pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) -> Option<Error> {
      match p_type {
          PT_INTERP => Some(Error::NeedsInterpreter { index, offset }),

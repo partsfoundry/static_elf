@@ -534,6 +534,35 @@ fn junk_is_refused() {
     assert_eq!(Elf::parse(&b.build()).err(), Some(Error::NotLittleEndian));
 }
 
+/// **Both version fields must say 1.** `EI_VERSION` in `e_ident` and the 32-bit `e_version` at
+/// offset 20 are separate fields, and a file must carry 1 in each: a reader that checks one and
+/// passes a file whose other field is 0 or arbitrary trusts a header the file did not write.
+#[test]
+fn both_version_fields_must_say_one() {
+    let with = |e_version: u32, version: u8| {
+        let mut b = Builder::new().seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16);
+        b.e_version = e_version;
+        b.version = version;
+        b.congruent = true;
+        b.build()
+    };
+
+    for bytes in [with(0, EV_CURRENT), with(0xdead_beef, EV_CURRENT)] {
+        assert_eq!(Elf::parse(&bytes).err(), Some(Error::BadVersion));
+        assert_eq!(
+            Headers::parse(&bytes, bytes.len() as u64).err(),
+            Some(Error::BadVersion)
+        );
+    }
+
+    let bytes = with(1, EV_CURRENT);
+    assert!(Elf::parse(&bytes).is_ok());
+    assert!(Headers::parse(&bytes, bytes.len() as u64).is_ok());
+
+    let bytes = with(1, 0);
+    assert_eq!(Elf::parse(&bytes).err(), Some(Error::BadVersion));
+}
+
 /// A shell script, a JPEG (Joint Photographic Experts Group) image, and a flat kernel image are all not-an-ELF.
 #[test]
 fn a_file_that_is_not_an_elf_at_all_is_refused() {
@@ -541,6 +570,58 @@ fn a_file_that_is_not_an_elf_at_all_is_refused() {
         Elf::parse(b"#!/bin/sh\necho hello\n#####################################################")
             .err(),
         Some(Error::BadMagic),
+    );
+}
+
+/// A note segment of one bare note header: `namesz` 0, `descsz` 0 and type 1.
+const BARE_NOTE: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+
+/// **A `PT_NOTE` whose file range runs past the file is refused at parse**, so the note lookup
+/// never meets a segment-bounds refusal on a parsed file.
+#[test]
+fn a_note_segment_outside_the_file_is_refused_at_parse() {
+    let mut b = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .note_segment(4, &BARE_NOTE);
+    b.congruent = true;
+    let bytes = b.build();
+    let ph = 64 + PHDR_SIZE_BYTES;
+
+    let mut past_the_end = bytes.clone();
+    past_the_end[ph + 8..ph + 16].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+    assert_eq!(
+        Elf::parse(&past_the_end).err(),
+        Some(Error::SegmentOutOfBounds {
+            index: 1,
+            offset: ph
+        })
+    );
+
+    let mut overflowing = bytes.clone();
+    overflowing[ph + 8..ph + 16].copy_from_slice(&(u64::MAX - 2).to_le_bytes());
+    assert_eq!(
+        Elf::parse(&overflowing).err(),
+        Some(Error::SegmentOffsetOverflow {
+            index: 1,
+            offset: ph
+        })
+    );
+}
+
+/// A `PT_NOTE` whose range lies inside the file still parses, is still read by the note lookup and
+/// is still yielded by `program_headers`: the bounds check refuses only a malformed segment.
+#[test]
+fn a_note_segment_inside_the_file_still_parses() {
+    let mut b = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .note_segment(4, &BARE_NOTE);
+    b.congruent = true;
+    let bytes = b.build();
+    let elf = Elf::parse(&bytes).expect("an in-range PT_NOTE parses");
+    assert_eq!(elf.note(b"Test", 1), Ok(None));
+    assert!(
+        elf.program_headers()
+            .any(|header| header.kind() == ProgramHeader::NOTE)
     );
 }
 
@@ -902,7 +983,7 @@ fn program_headers_yield_every_type_in_file_order() {
         .other_header(ProgramHeader::GNU_STACK, &[])
         .note_segment(4, &[0; 16])
         .build();
-    let elf = Elf::parse(&bytes).expect("only PT_LOAD is checked");
+    let elf = Elf::parse(&bytes).expect("a PT_LOAD and an in-range PT_NOTE parse");
     let kinds: Vec<u32> = elf.program_headers().map(|h| h.kind()).collect();
     assert_eq!(
         kinds,
