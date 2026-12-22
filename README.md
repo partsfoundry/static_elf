@@ -108,8 +108,8 @@ Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment boun
 in bounds, free of address overflow and refusing a segment whose memory size is 0. They prove a
 program-header offset a whole header inside the table, and a page-rounded end that passes exact.
 They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
-`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
-`src/note.rs` prove the decoder that the lookup and the listing share panic-free and in bounds.
+`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in `src/note.rs` prove panic-free
+and in bounds the search for note segments and the decoder that the lookup and the listing share.
 Totality of `Elf::parse` over every byte string is past bounded model checking. The tests cover
 the specific hostile files by example.
 
