@@ -1016,7 +1016,10 @@ mod tests {
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
             Ok(Some(&b"abc"[..]))
         );
-        assert_eq!(listed(&bytes), Ok(vec![(b"Test".to_vec(), 1, b"abc".to_vec())]));
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![(b"Test".to_vec(), 1, b"abc".to_vec())])
+        );
         // Read with 4-byte padding, the same bytes put the descriptor at 20 and read the padding.
         let bytes = image(&[(4, seg)]);
         assert_ne!(
