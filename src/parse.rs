@@ -256,6 +256,14 @@ struct Load {
     end: usize,
 }
 
+/// The pages a loadable header touches, kept by header index so a later header need not decode the
+/// earlier ones again.
+#[derive(Clone, Copy)]
+struct SegmentPages {
+    start: u64,
+    end: u64,
+}
+
 /// **The ELF64 header and program header table of a file, checked from the file's first bytes and
 /// its length**, for a reader that streams the file and never holds all of it.
 ///
@@ -440,6 +448,8 @@ impl<'a> Headers<'a> {
     /// Every check, before the caller maps a single page.
     fn validate(&self, page_bytes: PageBytes, congruence: Congruence) -> Result<(), Error> {
         let mut entry_ok = false;
+        let mut earlier_pages: [Option<SegmentPages>; MAXIMUM_PROGRAM_HEADERS] =
+            [None; MAXIMUM_PROGRAM_HEADERS];
 
         for i in 0..self.phnum {
             // A dynamically linked program, which this loader does not run. The policy refusals of
@@ -488,19 +498,22 @@ impl<'a> Headers<'a> {
 
             // No two segments may claim the same page. See `Error::SegmentsOverlap`.
             let ours = page_range(&seg, page_bytes);
-            for j in 0..i {
-                if let Some(other) = self.load_at(j)? {
-                    let other = other.header;
-                    let theirs = page_range(&other, page_bytes);
-                    if ours.start < theirs.end && theirs.start < ours.end {
-                        return Err(Error::SegmentsOverlap {
-                            index: i,
-                            offset,
-                            earlier_index: j,
-                        });
-                    }
+            for (j, earlier) in earlier_pages[..i].iter().enumerate() {
+                let Some(theirs) = earlier else {
+                    continue;
+                };
+                if ours.start < theirs.end && theirs.start < ours.end {
+                    return Err(Error::SegmentsOverlap {
+                        index: i,
+                        offset,
+                        earlier_index: j,
+                    });
                 }
             }
+            earlier_pages[i] = Some(SegmentPages {
+                start: ours.start,
+                end: ours.end,
+            });
         }
 
         if !entry_ok {

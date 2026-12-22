@@ -492,6 +492,63 @@ fn two_segments_in_the_same_page_are_refused() {
     );
 }
 
+/// A header that is not loadable keeps its table index and the overlap check passes over it, so
+/// the refusal names the earlier loadable segment the later one meets.
+#[test]
+fn the_overlap_check_skips_non_load_headers_and_names_the_earlier_index() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .note_segment(4, &[0; 12])
+        .seg(READABLE | WRITABLE, 0x40_0800, &[0xbb; 16], 16)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 2,
+            offset: 64 + 2 * PHDR_SIZE_BYTES,
+            earlier_index: 0,
+        })
+    );
+}
+
+/// A file at the header cap still compares its sixty-fourth header against the first.
+#[test]
+fn the_overlap_check_checks_the_last_of_sixty_four_headers() {
+    let mut b = Builder::new();
+    for i in 0..MAXIMUM_PROGRAM_HEADERS as u64 - 1 {
+        b = b.seg(READABLE | EXECUTABLE, 0x40_0000 + i * 0x1000, &[0xaa; 8], 8);
+    }
+    let bytes = b
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 8], 8)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 63,
+            offset: 64 + 63 * PHDR_SIZE_BYTES,
+            earlier_index: 0,
+        })
+    );
+}
+
+/// A segment that meets two earlier ones is refused with the lower of their indices.
+#[test]
+fn the_overlap_check_names_the_lowest_earlier_index() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE, 0x40_1000, &[0xbb; 16], 16)
+        .seg(READABLE, 0x40_0000, &[0xcc; 16], 0x2000)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 2,
+            offset: 64 + 2 * PHDR_SIZE_BYTES,
+            earlier_index: 0,
+        })
+    );
+}
+
 #[test]
 fn a_segment_whose_virtual_address_range_overflows_is_refused() {
     // filesz small (passes the file-bounds check), memsz enormous (passes memsz >= filesz), so
