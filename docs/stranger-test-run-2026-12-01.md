@@ -53,7 +53,8 @@ False statements, each corrected to say what the code does:
    for it. Both now say so and that a loader which must refuse one looks for `PT_INTERP` itself.
 2. `Error::BadVersion` said "`e_version` is not 1"; the check reads `EI_VERSION`, byte 6 of
    `e_ident`, and a file with `e_version` 0 or `0xdeadbeef` passes. The variant's doc now names
-   `EI_VERSION`, and "What it does not check" lists `e_version`.
+   `EI_VERSION`, and "What it does not check" lists `e_version` (since #41 the parse refuses it as
+   `BadVersion`; see item 13).
 3. The README said "Five more refusals" cover well-formed ELF, listed six variants and left out
    `SegmentUnreachable`, which a `PT_LOAD` with no permission flags meets. The table now has a row
    for it and no count.
@@ -66,7 +67,8 @@ Omissions, each filled:
    the short-`e_phentsize` case of `ProgramHeadersOutOfBounds`. It now names all three, and the
    variant's own doc lists its three causes.
 6. The parse does not bounds-check `PT_NOTE` segments, so a parsed file can get
-   `NoteError::SegmentOutOfBounds` from `Elf::note`. The README and `Elf::note` now say so.
+   `NoteError::SegmentOutOfBounds` from `Elf::note`. The README and `Elf::note` now say so (since
+   #41 the parse refuses it; see item 15).
 7. `Error::TooManyProgramHeaders` named `MAXIMUM_PHNUM`, which is not public. It now says 64.
 8. No proof time, no word that one harness takes nearly three minutes, and no word that
    Kani refuses `cargo kani -j N` without `--output-format=terse`. Added, with the passing line and
@@ -83,33 +85,30 @@ Left as they are:
   them, and the README assumes ELF vocabulary (`p_align`, `PT_TLS`). The stranger managed with
   both; repeating the lists in two places would let them drift.
 
-Open, for the maintainers, since each is a behavior or interface choice:
+Answered by the maintainers, since each was a behavior or interface choice:
 
-12. Whether the parse should refuse a dynamically linked `ET_EXEC` (one with `PT_INTERP`), as the
-    README used to say, which would add a variant to `Error`, or accept it, as the code does and the
-    documentation now says.
-13. Whether `BadVersion` should also check the 32-bit `e_version` field.
-14. Whether `SegmentUnreachable` is a policy refusal, as the table now places it, or a malformed
-    file.
-15. Whether the parse should bounds-check `PT_NOTE` segments, so that a parsed file never gets
-    `SegmentOutOfBounds` from `Elf::note`.
-16. Why the minimum Rust version is 1.88 when 1.85 builds and passes every test.
-17. Whether a build for an architecture other than the three should accept `aarch64` files, as it
-    does, or fail to compile. The comment above `EXPECTED_MACHINE` says a default arm naming one
-    architecture would catch the next one added, and the `aarch64` arm is such a default.
+12. The parse refuses a dynamically linked `ET_EXEC` (one with `PT_INTERP`) as
+    `Error::NeedsInterpreter`. Ruled 2026-12-02 (UTC), built in #9.
+13. `BadVersion` checks both version fields, so a file whose `EI_VERSION` in `e_ident` or whose
+    32-bit `e_version` is not 1 is refused. Ruled 2026-12-20 (UTC), built in #41.
+14. `SegmentUnreachable` is a policy refusal, the README table row. Ruled 2026-12-20 (UTC); no
+    crate change.
+15. The parse bounds-checks `PT_NOTE` segments, so a parsed file never gets `SegmentOutOfBounds`
+    from `Elf::note`. Ruled 2026-12-20 (UTC), built in #41.
+16. The minimum Rust version is 1.85. Ruled 2026-12-20 (UTC), in #41.
+17. A build for an architecture other than the three calls `Elf::parse_for_machine` rather than
+    accepting `aarch64` files as `Elf::parse`. Ruled 2026-12-02 (UTC), built in #7.
 
 ## Questions, from its write-up
 
-1. Is a dynamically linked ET_EXEC (one with PT_INTERP) supposed to be refused, as the README says,
-   or accepted, as the code does?
-2. Should BadVersion check the 32-bit e_version field, EI_VERSION in e_ident, or both?
-3. Is SegmentUnreachable meant to be the sixth policy refusal, or is a segment with no permissions
-   considered malformed?
-4. What does NATIVE_MACHINE equal, and what does Elf::parse accept, when the crate is built for a
-   target other than aarch64, riscv64 or x86_64?
-5. Why is the minimum Rust version 1.88 when 1.85 builds and passes every test?
-6. Should Elf::parse bounds-check PT_NOTE segments, so that a parsed file never gets
-   SegmentOutOfBounds from Elf::note?
+1. The parse refuses a dynamically linked `ET_EXEC` (one with `PT_INTERP`); item 12 has the answer
+   and its citation.
+2. `BadVersion` checks both version fields; item 13 has the answer and its citation.
+3. `SegmentUnreachable` is a policy refusal; item 14 has the answer.
+4. A build for another architecture calls `Elf::parse_for_machine`; item 17 has the answer and its
+   citation.
+5. The minimum Rust version is 1.85; item 16 has the answer and its citation.
+6. The parse bounds-checks `PT_NOTE` segments; item 15 has the answer and its citation.
 
 ## What the stranger said the crate is
 

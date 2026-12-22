@@ -12,6 +12,12 @@ sentence beside it.
   `Headers::segments` yields the loadable headers as `LoadableHeaders`, and `ProgramHeaders` now
   comes from either parse. The names `Headers`, `LoadableHeaders`, `SegmentNotCongruent` and
   `Headers::file_size_bytes` are provisional.
+- `Elf::parse` and `Headers::parse` refuse a file whose 32-bit `e_version` is not 1 as
+  `Error::BadVersion`, beside `EI_VERSION`.
+- The minimum Rust version is 1.85.
+- `Elf::parse` and `Headers::parse` refuse a `PT_NOTE` whose file range runs past the end or does
+  not fit as `Error::SegmentOutOfBounds` or `Error::SegmentOffsetOverflow`, so `Elf::note` no
+  longer meets a segment-bounds refusal on a parsed file.
 
 ## 0.1.0-pre.2
 

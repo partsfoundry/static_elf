@@ -3,7 +3,7 @@
 [![check](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/static_elf#license)
-[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/static_elf/blob/main/Cargo.toml)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.85%2B-blue.svg)](https://github.com/partsfoundry/static_elf/blob/main/Cargo.toml)
 
 The front half of a program loader. It parses a static, little-endian, 64-bit ELF (Executable and
 Linkable Format) executable (`ET_EXEC`) for one machine. It checks everything a loader needs before
@@ -35,8 +35,9 @@ for segment in elf.segments() {
 ```
 
 `Elf::program_headers` yields every program header, among them the `PT_TLS` template and the
-`PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checked
-`PT_LOAD` headers only, so the other headers hold the raw fields the file wrote.
+`PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checks a
+`PT_LOAD` header in full and the file range of every `PT_NOTE` header, while the other headers hold
+the raw fields the file wrote and may name bytes past the end of the file.
 
 `Elf::parse` accepts this build's own machine (`NATIVE_MACHINE`). `Elf::parse_for_machine` names
 another one, and `Elf::parse_with` also names the page size the overlap check rounds to.
@@ -73,8 +74,9 @@ that took the last would disagree about the file. Here is a lookup:
 let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
 ```
 
-The parse checks `PT_LOAD` segments only, so a `PT_NOTE` segment that runs past the end of the
-file passes it, and the lookup then refuses it as `Error::SegmentOutOfBounds`.
+The parse checks every `PT_NOTE` segment's `p_offset` and `p_filesz` against the file's length,
+refusing one that runs past the end as `Error::SegmentOutOfBounds` or whose range does not fit as
+`Error::SegmentOffsetOverflow`.
 
 A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table order, to
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
@@ -118,10 +120,12 @@ checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` take
 ## What it refuses, and why
 
 The parse refuses a malformed file: one that is too short or has the wrong magic, class, byte
-order, version (`EI_VERSION` in `e_ident`) or machine. It also refuses a file whose program header
-table runs past its end or declares entries shorter than 56 bytes (`ProgramHeadersOutOfBounds`).
-It refuses a `PT_LOAD` whose file bytes run past the end (`SegmentOutOfBounds`), one whose
-`p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
+order, version (`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine. It
+also refuses a file whose program header table runs past its end or declares entries shorter than
+56 bytes (`ProgramHeadersOutOfBounds`).
+It refuses a `PT_LOAD` or `PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`), or
+whose `p_offset` and `p_filesz` do not fit the target (`SegmentOffsetOverflow`). It refuses a
+`PT_LOAD` whose `p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
 `p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
 policy, with no setting to turn one off.
 
@@ -144,8 +148,6 @@ policy, with no setting to turn one off.
 The parse reads none of these fields. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
-- `e_version`, the 32-bit version field at offset 20. The version check reads `EI_VERSION` in
-  `e_ident`.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
   uses compressed instructions. A loader for one calling convention checks it itself.
 - `e_ehsize`. The parse reads the fixed ELF64 header size.
@@ -153,8 +155,9 @@ The parse reads none of these fields. For a loader that copies file bytes into f
   modulo the page size either; `Headers::parse` does. A loader that maps file pages directly,
   rather than copying them, checks that with `Headers::parse` or itself.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
-  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Only the note lookup
-  reads `PT_NOTE` segments; the parse does not.
+  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Of `PT_NOTE` the parse
+  reads `p_offset` and `p_filesz` to check the range, and the note lookup reads the segment's
+  contents and `p_align`.
 - Section headers, of any kind.
 
 ## Building, testing and proving
@@ -184,8 +187,8 @@ Kani also warns `use of an unstable feature` and `Found the following unsupporte
 (`caller_location` and one foreign function). Neither is a failure: the run fails only when the
 summary counts one.
 
-To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1.88"`, run
-`rustup toolchain install 1.88`, then `cargo +1.88 build` and `cargo +1.88 test`.
+To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1.85"`, run
+`rustup toolchain install 1.85`, then `cargo +1.85 build` and `cargo +1.85 test`.
 
 ## BUGS
 
@@ -249,7 +252,7 @@ the static case and twelve Kani proofs, and it gives a caller the segments to ma
 
 ## Minimum Rust version
 
-Rust 1.88.
+Rust 1.85.
 
 ## License
 

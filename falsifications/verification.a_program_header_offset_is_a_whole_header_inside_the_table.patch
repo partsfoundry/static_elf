@@ -8,11 +8,13 @@ unguarded.
 Expected to fail: the claim that a passing offset leaves room for a whole header, at an offset
 within 56 bytes of the table's end. The slice a caller takes there runs past the table.
 
+Region: 1 src/parse.rs program_header_offset sha256:c5809000ba1ffa5a680952381ce54d2f20e0d66cafa0a247f6ed06f28a5447d6
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..4ed6315 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -876,7 +876,7 @@ pub(crate) fn program_header_offset(
+@@ -912,7 +912,7 @@
      table_end: usize,
  ) -> Option<usize> {
      let off = i.checked_mul(phentsize)?.checked_add(phoff)?;

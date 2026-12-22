@@ -81,6 +81,10 @@ fn every_named_machine_has_a_seed() {
             "no seed in tests/fixtures/ carries e_machine {machine}"
         );
     }
+    for seed in SEEDS {
+        Elf::parse_for_machine(seed, machine_of(seed))
+            .expect("a seed must parse for the machine its own header names, on every host");
+    }
     assert_eq!(
         SEEDS.len(),
         MACHINES.len(),

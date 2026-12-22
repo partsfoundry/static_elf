@@ -9,11 +9,13 @@ Expected to fail: the harness's `assert!(end <= file_len)`, on a segment startin
 file and running past its end, where `segment_at` then slices `bytes[p_offset..end]` beyond the
 buffer the loader read.
 
+Region: 1 src/parse.rs check_segment_bounds sha256:18383435ac9bfc41ff5ff138c1268acadf65adcace6b1ff57047fba99df88342
+
 diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..2c5cc8b 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -914,7 +914,7 @@ pub(crate) fn check_segment_bounds(
+@@ -950,7 +950,7 @@
      let end = p_offset
          .checked_add(filesz)
          .ok_or(SegmentCause::OffsetOverflow)?;
