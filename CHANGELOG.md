@@ -5,6 +5,8 @@ sentence beside it.
 
 ## Unreleased
 
+- `Elf::parse` and `Headers::parse` store each loadable segment's page range as they walk the
+  program headers, so the overlap check no longer decodes every earlier header again.
 - `Headers::parse` checks a file's Executable and Linkable Format (ELF) header and program headers
   from its first bytes and its length, for a reader that streams the file and never holds all of it.
   It runs every check `Elf::parse` runs that the headers can answer, and refuses a loadable segment
