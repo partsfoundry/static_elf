@@ -511,8 +511,7 @@ fn the_overlap_check_skips_non_load_headers_and_names_the_earlier_index() {
     );
 }
 
-/// The stored page ranges reach the last index of the array, so a file at the header cap compares
-/// its sixty-fourth header against the first.
+/// A file at the header cap still compares its sixty-fourth header against the first.
 #[test]
 fn the_overlap_check_checks_the_last_of_sixty_four_headers() {
     let mut b = Builder::new();
@@ -527,6 +526,24 @@ fn the_overlap_check_checks_the_last_of_sixty_four_headers() {
         Some(Error::SegmentsOverlap {
             index: 63,
             offset: 64 + 63 * PHDR_SIZE_BYTES,
+            earlier_index: 0,
+        })
+    );
+}
+
+/// A segment that meets two earlier ones is refused with the lower of their indices.
+#[test]
+fn the_overlap_check_names_the_lowest_earlier_index() {
+    let bytes = Builder::new()
+        .seg(READABLE | EXECUTABLE, 0x40_0000, &[0xaa; 16], 16)
+        .seg(READABLE, 0x40_1000, &[0xbb; 16], 16)
+        .seg(READABLE, 0x40_0000, &[0xcc; 16], 0x2000)
+        .build();
+    assert_eq!(
+        Elf::parse(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 2,
+            offset: 64 + 2 * PHDR_SIZE_BYTES,
             earlier_index: 0,
         })
     );
