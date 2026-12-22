@@ -109,8 +109,9 @@ in bounds, free of address overflow and refusing a segment whose memory size is 
 program-header offset a whole header inside the table, and a page-rounded end that passes exact.
 They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
 `PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
-`src/note.rs` prove the note reader panic-free and in bounds. Totality of `Elf::parse` over every
-byte string is past bounded model checking. The tests cover the specific hostile files by example.
+`src/note.rs` prove the decoder that the lookup and the listing share panic-free and in bounds.
+Totality of `Elf::parse` over every byte string is past bounded model checking. The tests cover
+the specific hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its

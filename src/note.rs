@@ -423,7 +423,9 @@ fn note_at<'a>(
 /// **One note decoded from a segment.**
 ///
 /// Only [`NoteSegment::notes`] makes one. Its fields are private behind accessors, so a later
-/// version can carry another header word without breaking a caller.
+/// version can carry another header word without breaking a caller. Equality compares the name as
+/// stored, so a note whose name has a trailing NUL is not equal to one whose name does not, even
+/// when `owner` returns equal bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Note<'a> {
     name: &'a [u8],
@@ -512,6 +514,9 @@ impl NoteSegment {
     /// refuses the listing with the error the lookup returns. A duplicate owner and type is
     /// yielded rather than refused: a listing shows every note, and only [`Elf::note`] and
     /// [`NoteSearch`] choose one.
+    ///
+    /// A slice shorter than the segment lists every complete note it holds and adds no refusal
+    /// for the missing tail, though a cut inside a note still returns [`Error::NoteOutOfBounds`].
     ///
     /// # Errors
     ///
@@ -1011,6 +1016,7 @@ mod tests {
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
             Ok(Some(&b"abc"[..]))
         );
+        assert_eq!(listed(&bytes), Ok(vec![(b"Test".to_vec(), 1, b"abc".to_vec())]));
         // Read with 4-byte padding, the same bytes put the descriptor at 20 and read the padding.
         let bytes = image(&[(4, seg)]);
         assert_ne!(
