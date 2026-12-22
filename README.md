@@ -92,7 +92,9 @@ terminating NUL, so a note listed without one is not found by the lookup. Here i
 for segment in NoteSegments::from_head(&head)? {
     let range = segment.range(bytes.len())?;
     for note in segment.notes(&bytes[range])? {
-        // `note.owner()` is the name, `note.kind()` the type, `note.descriptor()` the body.
+        let owner = note.owner();
+        let kind = note.kind();
+        let descriptor = note.descriptor();
     }
 }
 ```
