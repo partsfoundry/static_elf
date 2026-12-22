@@ -530,14 +530,16 @@ impl NoteSegment {
     /// use static_elf::{Error, NoteSegments};
     ///
     /// # fn found(head: &[u8], bytes: &[u8]) -> Result<usize, Error> {
-    /// let mut total = 0;
+    /// let mut count = 0;
     /// for segment in NoteSegments::from_head(head)? {
     ///     let range = segment.range(bytes.len())?;
     ///     for note in segment.notes(&bytes[range])? {
-    ///         total += note.owner().len() + note.kind() as usize + note.descriptor().len();
+    ///         if note.owner() == b"GNU" && note.kind() == 3 && !note.descriptor().is_empty() {
+    ///             count += 1;
+    ///         }
     ///     }
     /// }
-    /// # Ok(total)
+    /// # Ok(count)
     /// # }
     /// ```
     pub fn notes<'s>(&self, segment: &'s [u8]) -> Result<Notes<'s>, Error> {
