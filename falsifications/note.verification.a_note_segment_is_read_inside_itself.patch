@@ -6,17 +6,18 @@ past its end.
 
 Expected to fail: an index out of bounds in `u32le`, reached from `find_in_segment`.
 
+Region: 1 src/note.rs note_at sha256:23a207db4fb9e32872e9294f1b74d8c2f4e9c5a2cc3701fd6dc55d48efe60529
+
 diff --git a/src/note.rs b/src/note.rs
-index 2b513ca..8d0acc6 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -268,9 +268,6 @@ fn find_in_segment<'a>(
-     let mut found = None;
-     let mut at = 0;
-     while at < seg.len() {
--        if seg.len() - at < NHDR_SIZE_BYTES {
--            return Err(Error::NoteOutOfBounds { offset: at });
--        }
-         let namesz = u32le(seg, at);
-         let descsz = u32le(seg, at + 4);
-         let ntype = u32le(seg, at + 8);
+@@ -405,9 +405,6 @@
+     if at >= segment.len() {
+         return Ok(None);
+     }
+-    if segment.len() - at < NHDR_SIZE_BYTES {
+-        return Err(Error::NoteOutOfBounds { offset: at });
+-    }
+     let namesz = u32le(segment, at);
+     let descsz = u32le(segment, at + 4);
+     let kind = u32le(segment, at + 8);

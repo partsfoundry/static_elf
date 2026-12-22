@@ -20,6 +20,9 @@ sentence beside it.
 - `Elf::parse` and `Headers::parse` refuse a `PT_NOTE` whose file range runs past the end or does
   not fit as `Error::SegmentOutOfBounds` or `Error::SegmentOffsetOverflow`, so `Elf::note` no
   longer meets a segment-bounds refusal on a parsed file.
+- `NoteSegment::notes` returns a `Notes` iterator over the notes of one segment in file order, and
+  each `Note` gives its `owner`, `kind` and `descriptor`; the listing yields duplicate owner and
+  type pairs that `Elf::note` and `NoteSearch` refuse.
 
 ## 0.1.0-pre.2
 

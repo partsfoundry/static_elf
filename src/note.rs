@@ -6,9 +6,10 @@
 //! the case it was built for.
 //!
 //! Nothing here runs inside [`Elf::parse`]. A whole-image reader uses [`Elf::note`]; a streaming
-//! reader uses [`NoteSegments::from_head`] and feeds each segment to one [`NoteSearch`]. Both
-//! refuse a malformed note and a duplicate the same way. The README has the format, the padding
-//! rule and the hostile cases.
+//! reader uses [`NoteSegments::from_head`] and feeds each segment to one [`NoteSearch`], or lists a
+//! segment's notes with [`NoteSegment::notes`] and its [`Notes`] iterator. Every one of them
+//! refuses a malformed note the same way; a duplicate owner and type is yielded by the listing and
+//! refused only by the lookup. The README has the format, the padding rule and the hostile cases.
 
 use super::{
     EHDR_SIZE_BYTES, ELFCLASS64, ELFDATA2LSB, Elf, Error, MAGIC, PHDR_SIZE_BYTES,
@@ -267,17 +268,9 @@ fn find_in_segment<'a>(
 ) -> Result<Option<&'a [u8]>, Error> {
     let mut found = None;
     let mut at = 0;
-    while at < seg.len() {
-        if seg.len() - at < NHDR_SIZE_BYTES {
-            return Err(Error::NoteOutOfBounds { offset: at });
-        }
-        let namesz = u32le(seg, at);
-        let descsz = u32le(seg, at + 4);
-        let ntype = u32le(seg, at + 8);
-        let e = note_extent(seg.len(), at, namesz, descsz, align)?;
-
-        let name = &seg[e.name_start..e.name_end];
-        if ntype == kind
+    while let Some((note, next)) = note_at(seg, at, align)? {
+        let name = note.name;
+        if note.kind == kind
             && name.len() == owner.len() + 1
             && name[name.len() - 1] == 0
             && &name[..owner.len()] == owner
@@ -286,9 +279,9 @@ fn find_in_segment<'a>(
                 return Err(Error::DuplicateNote { offset: at });
             }
             seen = true;
-            found = Some(&seg[e.desc_start..e.desc_end]);
+            found = Some(note.descriptor);
         }
-        at = e.next;
+        at = next;
     }
     Ok(found)
 }
@@ -403,6 +396,166 @@ impl<'a> Elf<'a> {
     }
 }
 
+/// The note at `at` in `segment`, or `None` when `at` is at the end.
+fn note_at<'a>(
+    segment: &'a [u8],
+    at: usize,
+    align: usize,
+) -> Result<Option<(Note<'a>, usize)>, Error> {
+    if at >= segment.len() {
+        return Ok(None);
+    }
+    if segment.len() - at < NHDR_SIZE_BYTES {
+        return Err(Error::NoteOutOfBounds { offset: at });
+    }
+    let namesz = u32le(segment, at);
+    let descsz = u32le(segment, at + 4);
+    let kind = u32le(segment, at + 8);
+    let extent = note_extent(segment.len(), at, namesz, descsz, align)?;
+    let note = Note {
+        name: &segment[extent.name_start..extent.name_end],
+        kind,
+        descriptor: &segment[extent.desc_start..extent.desc_end],
+    };
+    Ok(Some((note, extent.next)))
+}
+
+/// **One note decoded from a segment.**
+///
+/// Only [`NoteSegment::notes`] makes one. Its fields are private behind accessors, so a later
+/// version can carry another header word without breaking a caller. Equality compares the name as
+/// stored, so a note whose name has a trailing NUL is not equal to one whose name does not, even
+/// when `owner` returns equal bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Note<'a> {
+    name: &'a [u8],
+    kind: u32,
+    descriptor: &'a [u8],
+}
+
+impl core::fmt::Debug for Note<'_> {
+    /// Prints the lengths and the type, never the bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Note")
+            .field("name_size_bytes", &self.name.len())
+            .field("kind", &self.kind)
+            .field("descriptor_size_bytes", &self.descriptor.len())
+            .finish()
+    }
+}
+
+impl<'a> Note<'a> {
+    /// The owner name, without the trailing NUL when the file carries one.
+    ///
+    /// [`Elf::note`] and [`NoteSearch`] match only a name stored with its terminating NUL, so a
+    /// note listed without one is not found by the lookup.
+    #[must_use]
+    pub const fn owner(&self) -> &'a [u8] {
+        match self.name {
+            [owner @ .., 0] => owner,
+            name => name,
+        }
+    }
+
+    /// The note type, `n_type`.
+    #[doc(alias = "n_type")]
+    #[must_use]
+    pub const fn kind(&self) -> u32 {
+        self.kind
+    }
+
+    /// The descriptor bytes, without the padding that follows them.
+    #[must_use]
+    pub const fn descriptor(&self) -> &'a [u8] {
+        self.descriptor
+    }
+}
+
+/// **The notes of one `PT_NOTE` segment**, in file order.
+///
+/// Only [`NoteSegment::notes`] makes one. It yields a duplicate owner and type pair rather than
+/// refusing it: a listing shows every note, and only the lookup chooses one.
+#[derive(Clone)]
+#[must_use = "iterators do nothing unless used"]
+pub struct Notes<'a> {
+    segment: &'a [u8],
+    alignment: usize,
+    at: usize,
+}
+
+impl core::fmt::Debug for Notes<'_> {
+    /// Prints the segment's length, the padding and the cursor, never the bytes.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Notes")
+            .field("segment_size_bytes", &self.segment.len())
+            .field("alignment", &self.alignment)
+            .field("next", &self.at)
+            .finish()
+    }
+}
+
+impl<'a> Iterator for Notes<'a> {
+    type Item = Note<'a>;
+
+    fn next(&mut self) -> Option<Note<'a>> {
+        let (note, next) = note_at(self.segment, self.at, self.alignment)
+            .ok()
+            .flatten()?;
+        self.at = next;
+        Some(note)
+    }
+}
+
+impl NoteSegment {
+    /// **Every note of this segment, in file order**, read from `segment`, the bytes its
+    /// [`range`](Self::range) names.
+    ///
+    /// The whole segment is read before the iterator is returned, so a malformed note anywhere
+    /// refuses the listing with the error the lookup returns. A duplicate owner and type is
+    /// yielded rather than refused: a listing shows every note, and only [`Elf::note`] and
+    /// [`NoteSearch`] choose one.
+    ///
+    /// A slice shorter than the segment lists every complete note it holds and adds no refusal
+    /// for the missing tail, though a cut inside a note still returns [`Error::NoteOutOfBounds`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadNoteSegmentAlignment`] for a `p_align` other than 0, 1, 4 or 8, and
+    /// [`Error::NoteOutOfBounds`] for a cut header, a note that runs past the end of `segment`, or
+    /// a missing final pad. Each `offset` is a place in `segment`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use static_elf::{Error, NoteSegments};
+    ///
+    /// # fn found(head: &[u8], bytes: &[u8]) -> Result<usize, Error> {
+    /// let mut count = 0;
+    /// for segment in NoteSegments::from_head(head)? {
+    ///     let range = segment.range(bytes.len())?;
+    ///     for note in segment.notes(&bytes[range])? {
+    ///         if note.owner() == b"GNU" && note.kind() == 3 && !note.descriptor().is_empty() {
+    ///             count += 1;
+    ///         }
+    ///     }
+    /// }
+    /// # Ok(count)
+    /// # }
+    /// ```
+    pub fn notes<'s>(&self, segment: &'s [u8]) -> Result<Notes<'s>, Error> {
+        let alignment = padding(self.alignment)?;
+        let mut at = 0;
+        while let Some((_, next)) = note_at(segment, at, alignment)? {
+            at = next;
+        }
+        Ok(Notes {
+            segment,
+            alignment,
+            at: 0,
+        })
+    }
+}
+
 #[cfg(kani)]
 mod verification {
     use super::*;
@@ -419,7 +572,7 @@ mod verification {
 
     /// Falsification: replayable `falsifications/note.verification.a_passing_extent_is_inside_and_advances.patch`
     /// **A passing extent is ordered, inside the segment, and moves the cursor forward.** The
-    /// ordering is what makes the two slices in `find_in_segment` in bounds; `at < next` is what
+    /// ordering is what makes the two slices in `note_at` in bounds; `at < next` is what
     /// makes the walk end.
     ///
     #[kani::proof]
@@ -513,6 +666,24 @@ mod tests {
         forge.build()
     }
 
+    /// Every note of every `PT_NOTE` segment, as `(owner, kind, descriptor)`.
+    type Listed = Vec<(Vec<u8>, u32, Vec<u8>)>;
+
+    fn listed(bytes: &[u8]) -> Result<Listed, Error> {
+        let mut out = Vec::new();
+        for segment in NoteSegments::from_head(bytes)? {
+            let range = segment.range(bytes.len())?;
+            for note in segment.notes(&bytes[range])? {
+                out.push((
+                    note.owner().to_vec(),
+                    note.kind(),
+                    note.descriptor().to_vec(),
+                ));
+            }
+        }
+        Ok(out)
+    }
+
     #[test]
     fn a_note_is_found_among_others() {
         let mut seg = note(b"GNU", 3, &[1; 20]);
@@ -555,6 +726,191 @@ mod tests {
                 .note(b"Test", 1)
                 .map(|d| d.map(|d| d.to_vec()));
             assert_eq!(streamed(&bytes), whole);
+        }
+    }
+
+    #[test]
+    fn the_notes_iterator_yields_every_note_of_a_segment_in_file_order() {
+        let mut seg = note(b"GNU", 3, &[1; 20]);
+        seg.extend(note(b"Test", 1, b"manifest bytes"));
+        seg.extend(note(b"Test", 2, b"other type"));
+        let bytes = image(&[(4, seg)]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![
+                (b"GNU".to_vec(), 3, vec![1; 20]),
+                (b"Test".to_vec(), 1, b"manifest bytes".to_vec()),
+                (b"Test".to_vec(), 2, b"other type".to_vec()),
+            ])
+        );
+        let segment = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        let range = segment.range(bytes.len()).unwrap();
+        let notes = segment.notes(&bytes[range]).unwrap();
+        assert_eq!(notes.clone().count(), 3);
+
+        let mut bare = note(b"GNU", 3, &[]);
+        bare[0..4].copy_from_slice(&3u32.to_le_bytes());
+        let bytes = image(&[(4, bare)]);
+        let segment = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        let range = segment.range(bytes.len()).unwrap();
+        let mut notes = segment.notes(&bytes[range]).unwrap();
+        let only = notes.next().unwrap();
+        assert_eq!(only.owner(), b"GNU");
+        assert!(notes.next().is_none());
+        assert_eq!(Elf::parse(&bytes).unwrap().note(b"GNU", 3), Ok(None));
+
+        let bytes = image(&[(4, vec![0u8; 12])]);
+        let segment = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        let range = segment.range(bytes.len()).unwrap();
+        let mut notes = segment.notes(&bytes[range]).unwrap();
+        let only = notes.next().unwrap();
+        assert_eq!(only.owner(), b"");
+        assert!(notes.next().is_none());
+    }
+
+    #[test]
+    fn the_notes_iterator_refuses_what_the_lookup_refuses() {
+        let bytes = image(&[(16, note(b"Test", 1, b"a"))]);
+        assert_eq!(
+            listed(&bytes),
+            Err(Error::BadNoteSegmentAlignment { alignment: 16 })
+        );
+
+        let mut seg = note(b"Test", 1, b"abcd");
+        seg[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let bytes = image(&[(4, seg)]);
+        assert_eq!(listed(&bytes), Err(Error::NoteOutOfBounds { offset: 0 }));
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::NoteOutOfBounds { offset: 0 })
+        );
+
+        let mut seg = note(b"Test", 1, b"abc"); // descriptor 3 bytes, padded to 4
+        seg.pop();
+        let bytes = image(&[(4, seg)]);
+        assert_eq!(listed(&bytes), Err(Error::NoteOutOfBounds { offset: 0 }));
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::NoteOutOfBounds { offset: 0 })
+        );
+
+        let mut seg = note(b"Test", 1, b"abcd");
+        seg.extend_from_slice(&[0; 8]);
+        let bytes = image(&[(4, seg)]);
+        assert_eq!(listed(&bytes), Err(Error::NoteOutOfBounds { offset: 24 }));
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::NoteOutOfBounds { offset: 24 })
+        );
+
+        let bytes = image(&[(4, Vec::new())]);
+        assert_eq!(listed(&bytes), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn the_notes_iterator_yields_duplicates_that_the_lookup_refuses() {
+        let mut seg = note(b"Test", 1, b"a");
+        seg.extend(note(b"Test", 1, b"b"));
+        let bytes = image(&[(4, seg)]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![
+                (b"Test".to_vec(), 1, b"a".to_vec()),
+                (b"Test".to_vec(), 1, b"b".to_vec()),
+            ])
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::DuplicateNote { offset: 24 })
+        );
+    }
+
+    #[test]
+    fn the_notes_iterator_agrees_with_the_whole_image_reader() {
+        let bytes = image(&[(4, note(b"Test", 1, b"manifest bytes"))]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![(b"Test".to_vec(), 1, b"manifest bytes".to_vec())])
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Ok(Some(&b"manifest bytes"[..]))
+        );
+
+        let bytes = image(&[(4, note(b"GNU", 3, b"x"))]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![(b"GNU".to_vec(), 3, b"x".to_vec())])
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"GNU", 3),
+            Ok(Some(&b"x"[..]))
+        );
+
+        let bytes = image(&[(4, note(b"Test", 1, b"a")), (4, note(b"Test", 1, b"b"))]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![
+                (b"Test".to_vec(), 1, b"a".to_vec()),
+                (b"Test".to_vec(), 1, b"b".to_vec()),
+            ])
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::DuplicateNote { offset: 0 })
+        );
+
+        let bytes = image(&[(16, note(b"Test", 1, b"a"))]);
+        assert_eq!(
+            listed(&bytes),
+            Err(Error::BadNoteSegmentAlignment { alignment: 16 })
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Err(Error::BadNoteSegmentAlignment { alignment: 16 })
+        );
+
+        let bytes = image(&[(4, note(b"GNU", 3, b"x")), (4, note(b"Test", 1, b"second"))]);
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![
+                (b"GNU".to_vec(), 3, b"x".to_vec()),
+                (b"Test".to_vec(), 1, b"second".to_vec()),
+            ])
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"GNU", 3),
+            Ok(Some(&b"x"[..]))
+        );
+        assert_eq!(
+            Elf::parse(&bytes).unwrap().note(b"Test", 1),
+            Ok(Some(&b"second"[..]))
+        );
+    }
+
+    #[test]
+    fn the_note_types_print_lengths_and_not_bytes() {
+        extern crate std;
+        use std::format;
+        let bytes = image(&[(4, note(&[0xcc; 300], 3, &[0xdd; 300]))]);
+        let segment = NoteSegments::from_head(&bytes).unwrap().next().unwrap();
+        let range = segment.range(bytes.len()).unwrap();
+        let mut notes = segment.notes(&bytes[range]).unwrap();
+        let notes_text = format!("{notes:?}");
+        assert_eq!(
+            notes_text,
+            "Notes { segment_size_bytes: 616, alignment: 4, next: 0 }"
+        );
+        let note = notes.next().unwrap();
+        let note_text = format!("{note:?}");
+        assert_eq!(
+            note_text,
+            "Note { name_size_bytes: 301, kind: 3, descriptor_size_bytes: 300 }"
+        );
+        for text in [notes_text, note_text] {
+            assert!(text.len() < 250, "{text}");
+            assert!(!text.contains("204, 204"), "no byte of the file: {text}");
+            assert!(!text.contains("221, 221"), "no byte of the file: {text}");
         }
     }
 
@@ -661,6 +1017,10 @@ mod tests {
         assert_eq!(
             Elf::parse(&bytes).unwrap().note(b"Test", 1),
             Ok(Some(&b"abc"[..]))
+        );
+        assert_eq!(
+            listed(&bytes),
+            Ok(vec![(b"Test".to_vec(), 1, b"abc".to_vec())])
         );
         // Read with 4-byte padding, the same bytes put the descriptor at 20 and read the padding.
         let bytes = image(&[(4, seg)]);

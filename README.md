@@ -82,6 +82,23 @@ A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table
 `NoteSearch::segment`. `NoteSegments::from_head` lists those segments from the first bytes of a
 file.
 
+`NoteSegment::notes` lists the notes of one segment, in file order, through a `Notes` iterator. The
+listing refuses a bad `p_align` and a malformed note as the lookup does, and yields a duplicate
+owner and type instead of refusing it. `Note::owner` returns the name without its trailing null (NUL)
+when the file carries one, and `Elf::note` and `NoteSearch` match only a name stored with its
+terminating NUL, so a note listed without one is not found by the lookup. Here is a listing:
+
+```rust,ignore
+for segment in NoteSegments::from_head(&head)? {
+    let range = segment.range(bytes.len())?;
+    for note in segment.notes(&bytes[range])? {
+        let owner = note.owner();
+        let kind = note.kind();
+        let descriptor = note.descriptor();
+    }
+}
+```
+
 Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 bytes when it is 0,
 1 or 4, the rule the reader in the toolchain behind Clang follows. Any other `p_align` refuses the lookup as `BadNoteSegmentAlignment`.
 
@@ -91,9 +108,10 @@ Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment boun
 in bounds, free of address overflow and refusing a segment whose memory size is 0. They prove a
 program-header offset a whole header inside the table, and a page-rounded end that passes exact.
 They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
-`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in
-`src/note.rs` prove the note reader panic-free and in bounds. Totality of `Elf::parse` over every
-byte string is past bounded model checking. The tests cover the specific hostile files by example.
+`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in `src/note.rs` prove panic-free
+and in bounds the search for note segments and the decoder that the lookup and the listing share.
+Totality of `Elf::parse` over every byte string is past bounded model checking. The tests cover
+the specific hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its
@@ -156,8 +174,8 @@ The parse reads none of these fields. For a loader that copies file bytes into f
   rather than copying them, checks that with `Headers::parse` or itself.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
   `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Of `PT_NOTE` the parse
-  reads `p_offset` and `p_filesz` to check the range, and the note lookup reads the segment's
-  contents and `p_align`.
+  reads `p_offset` and `p_filesz` to check the range, and the note reader (`Elf::note`,
+  `NoteSearch` and `NoteSegment::notes`) reads the segment's contents and `p_align`.
 - Section headers, of any kind.
 
 ## Building, testing and proving

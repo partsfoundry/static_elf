@@ -5,11 +5,13 @@ runs past its segment is blessed. This is the lenient reader the module document
 
 Expected to fail: `e.next <= len`.
 
+Region: 1 src/note.rs note_extent sha256:541641f84473d5f17e023e7d7391b85ef6736f40e9551b77b49d521c43e4e459
+
 diff --git a/src/note.rs b/src/note.rs
 index 2b513ca..c0a2fce 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -224,9 +224,6 @@ fn note_extent(
+@@ -225,9 +225,6 @@
          .checked_add(descsz as usize)
          .ok_or(out_of_bounds)?;
      let next = align_up(desc_end, align).ok_or(out_of_bounds)?;
