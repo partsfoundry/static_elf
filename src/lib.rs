@@ -34,7 +34,7 @@
 #![forbid(unsafe_code)]
 
 mod note;
-pub use note::{NoteSearch, NoteSegment, NoteSegments};
+pub use note::{Note, NoteSearch, NoteSegment, NoteSegments, Notes};
 
 /// Machine-checked proofs of the loader's front half.
 ///

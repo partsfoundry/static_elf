@@ -6,11 +6,13 @@ harness's cursor is unconstrained, which is the point.
 
 Expected to fail: the totality claim, as an arithmetic overflow on `name_start + namesz`.
 
+Region: 1 src/note.rs note_extent sha256:fd6da831db9bd5b5b4bcef40ed3d35a5ee40a32b55b99d8fe7fb1ceb1ad4b328
+
 diff --git a/src/note.rs b/src/note.rs
 index 2b513ca..f9aaec3 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -216,9 +216,7 @@ fn note_extent(
+@@ -217,9 +217,7 @@
      if name_start > len {
          return Err(out_of_bounds);
      }
