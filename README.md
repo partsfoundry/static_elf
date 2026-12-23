@@ -54,9 +54,9 @@ it needs, so the reader reads that far and asks again.
 use static_elf::Headers;
 
 let headers = Headers::parse(&first_bytes, file_size_bytes)?;
-for segment in headers.segments() {
-    // File bytes `segment.offset()` onward, `segment.file_size_bytes()` of them, belong at
-    // `segment.virtual_address()`; zero the rest of `segment.memory_size_bytes()`.
+for header in headers.loadable_headers() {
+    // File bytes `header.offset()` onward, `header.file_size_bytes()` of them, belong at
+    // `header.virtual_address()`; zero the rest of `header.memory_size_bytes()`.
 }
 ```
 

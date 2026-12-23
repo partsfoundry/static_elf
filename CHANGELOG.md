@@ -11,9 +11,10 @@ sentence beside it.
   from its first bytes and its length, for a reader that streams the file and never holds all of it.
   It runs every check `Elf::parse` runs that the headers can answer, and refuses a loadable segment
   whose file offset and address differ modulo the page size (`Error::SegmentNotCongruent`).
-  `Headers::segments` yields the loadable headers as `LoadableHeaders`, and `ProgramHeaders` now
-  comes from either parse. The names `Headers`, `LoadableHeaders`, `SegmentNotCongruent` and
-  `Headers::file_size_bytes` are provisional.
+  `Headers::loadable_headers` yields the loadable headers as `LoadableHeaders`, and
+  `ProgramHeaders` now comes from either parse. The names `Headers`, `loadable_headers`,
+  `LoadableHeaders` and `SegmentNotCongruent` were settled on 2026-12-23 (UTC);
+  `Headers::file_size_bytes` follows the crate's rule for a count of bytes.
 - `Elf::parse` and `Headers::parse` refuse a file whose 32-bit `e_version` is not 1 as
   `Error::BadVersion`, beside `EI_VERSION`.
 - The minimum Rust version is 1.85.
