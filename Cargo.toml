@@ -16,6 +16,7 @@ include = [
     "/examples/**",
     "/README.md",
     "/CHANGELOG.md",
+    "/NOTICE",
     "/LICENSE-MIT",
     "/LICENSE-APACHE",
 ]

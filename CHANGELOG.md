@@ -24,6 +24,8 @@ sentence beside it.
 - `NoteSegment::notes` returns a `Notes` iterator over the notes of one segment in file order, and
   each `Note` gives its `owner`, `kind` and `descriptor`; the listing yields duplicate owner and
   type pairs that `Elf::note` and `NoteSearch` refuse.
+- The package now includes `NOTICE`, the record of what was forked, which the source headers point
+  to.
 
 ## 0.1.0-pre.2
 
