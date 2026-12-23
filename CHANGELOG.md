@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.3
 
 - `Elf::parse` and `Headers::parse` store each loadable segment's page range as they walk the
   program headers, so the overlap check no longer decodes every earlier header again.
