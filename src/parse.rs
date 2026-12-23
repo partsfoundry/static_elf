@@ -295,10 +295,10 @@ struct SegmentPages {
 ///     }
 ///     other => other?,
 /// };
-/// for segment in headers.segments() {
-///     // Bytes `segment.offset()` to `segment.offset() + segment.file_size_bytes()` of the file go
-///     // to `segment.virtual_address()`; zero the rest of `segment.memory_size_bytes()`.
-/// #   let _ = segment;
+/// for header in headers.loadable_headers() {
+///     // Bytes `header.offset()` to `header.offset() + header.file_size_bytes()` of the file go
+///     // to `header.virtual_address()`; zero the rest of `header.memory_size_bytes()`.
+/// #   let _ = header;
 /// }
 /// // Start the program at `headers.entry()` once every segment is in place.
 /// # Ok(())
@@ -621,7 +621,7 @@ impl<'a> Headers<'a> {
 
     /// The headers of the loadable segments, in file order: each one's file range, address, size
     /// and permissions, checked as [`Headers::parse`] says.
-    pub fn segments(&self) -> LoadableHeaders<'a> {
+    pub fn loadable_headers(&self) -> LoadableHeaders<'a> {
         LoadableHeaders {
             headers: *self,
             indices: 0..self.phnum,
@@ -660,7 +660,8 @@ fn page_range(header: &ProgramHeader, page_bytes: PageBytes) -> core::ops::Range
     .page_range(page_bytes)
 }
 
-/// The headers of the loadable segments of a [`Headers`]: what [`Headers::segments`] returns.
+/// The headers of the loadable segments of a [`Headers`]: what
+/// [`Headers::loadable_headers`] returns.
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct LoadableHeaders<'a> {

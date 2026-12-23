@@ -27,7 +27,7 @@ fn the_headers_alone_give_what_the_whole_file_gives() {
 
     assert_eq!(headers.entry(), elf.entry());
     assert_eq!(headers.file_size_bytes(), bytes.len());
-    let ours: Vec<_> = headers.segments().collect();
+    let ours: Vec<_> = headers.loadable_headers().collect();
     let theirs: Vec<_> = elf.segments().collect();
     assert_eq!(ours.len(), 2);
     for (header, segment) in ours.iter().zip(&theirs) {
@@ -196,10 +196,10 @@ fn debug_text_of_the_headers_is_exact() {
              program_headers: 2 }}"
         )
     );
-    let mut segments = headers.segments();
-    segments.next();
+    let mut loadable_headers = headers.loadable_headers();
+    loadable_headers.next();
     assert_eq!(
-        format!("{segments:?}"),
+        format!("{loadable_headers:?}"),
         "LoadableHeaders { program_headers: 2, next: 1 }"
     );
 }
@@ -217,7 +217,7 @@ fn the_loadable_headers_skip_the_others() {
     let bytes = builder.build();
     let headers = Headers::parse(&bytes, bytes.len() as u64).unwrap();
     assert_eq!(headers.program_headers().count(), 2);
-    let loads: Vec<_> = headers.segments().collect();
+    let loads: Vec<_> = headers.loadable_headers().collect();
     assert_eq!(loads.len(), 1);
     assert_eq!(loads[0].virtual_address(), 0x40_0000);
 }
