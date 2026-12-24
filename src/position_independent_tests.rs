@@ -324,12 +324,9 @@ fn a_relocation_target_crossing_the_memory_size_is_refused() {
 
 #[test]
 fn a_resolver_outside_the_executable_segment_is_refused() {
-    let table = rela_table(&[(
-        DATA_VADDR,
-        R_X86_64_IRELATIVE,
-        0,
-        (CODE_VADDR + 0x1000) as i64,
-    )]);
+    // The resolver lies inside the writable segment, so only the executable-flag check can refuse
+    // it; a mutated flag test would accept it.
+    let table = rela_table(&[(DATA_VADDR, R_X86_64_IRELATIVE, 0, DATA_VADDR as i64)]);
     let bytes = pie(&table, &[(DT_RELA, DATA_VADDR), (DT_RELASZ, 24)]);
     assert_eq!(
         parse_pie(&bytes).err(),
@@ -912,6 +909,10 @@ fn the_iterator_yields_each_entry_once() {
     let elf = parse_pie(&bytes).expect("two entries parse");
     let mut relocations = elf.relocations();
     let first = relocations.next().expect("the first entry");
+    assert_eq!(
+        std::format!("{relocations:?}"),
+        "Relocations { entries: 2, next: 1 }"
+    );
     let second = relocations.next().expect("the second entry");
     assert_ne!(first, second);
     assert!(relocations.next().is_none());
