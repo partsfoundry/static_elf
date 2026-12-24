@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification.relocation_table_end_is_the_checked_sum`.
+
+The defect: the table's end saturates instead of refusing an overflow, so a table address near
+`u64::MAX` names a range the file does not hold.
+
+Expected to fail: the `Some` arm, on an address and size whose sum overflows.
+
+Region: 1 src/relocation.rs relocation_table_end sha256:a94be921aac4197c026462c10e92491acc8a8e63ee28cb39e8f2a7bb09eaf2aa
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -674,7 +674,7 @@
+ 
+ /// `table_virtual_address + size`, or `None` when that overflows.
+ pub(crate) fn relocation_table_end(table_virtual_address: u64, size: u64) -> Option<u64> {
+-    table_virtual_address.checked_add(size)
++    Some(table_virtual_address.saturating_add(size))
+ }
+ 
+ /// Where a table's `[table_virtual_address, table_end)` lies in a segment's file bytes, as

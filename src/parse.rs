@@ -13,10 +13,11 @@ pub(crate) const ELFDATA2LSB: u8 = 1;
 
 pub(crate) const EV_CURRENT: u8 = 1;
 
-/// `e_type`. We accept only this one: a **static executable**, loaded where it says.
+/// `e_type`: a **static executable**, loaded where it says. Only the fixed-address parses accept it.
 pub(crate) const ET_EXEC: u16 = 2;
 
-/// `e_type` for a PIE / shared object. Needs relocation, which we do not do.
+/// `e_type` for a position-independent executable or a shared object. The position-independent
+/// parses accept it; the fixed-address parses refuse it as `NeedsRelocation`.
 pub(crate) const ET_DYN: u16 = 3;
 
 /// `p_type` of the dynamic linking information, which only a dynamic linker acts on.
@@ -44,7 +45,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 
 /// A parsed, **fully validated** ELF64 executable.
 ///
-/// [`Elf::parse`] checks everything before a loader maps a byte, so no bad program is half mapped.
+/// Every parse checks everything before a loader maps a byte, so no bad program is half mapped.
 ///
 /// # Examples
 ///
@@ -86,6 +87,10 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
     headers: Headers<'a>,
+    /// Where execution begins: `e_entry` for a fixed-address file, and `base_address + e_entry`
+    /// for a position-independent one.
+    entry: u64,
+    pub(crate) relocation_tables: RelocationTables,
 }
 
 impl core::fmt::Debug for Elf<'_> {
@@ -93,9 +98,56 @@ impl core::fmt::Debug for Elf<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Elf")
             .field("file_size_bytes", &self.bytes.len())
-            .field("entry", &self.headers.entry)
+            .field("entry", &self.entry)
             .field("program_headers", &self.headers.phnum)
             .finish()
+    }
+}
+
+/// Whether a parse places a fixed-address executable at its own addresses, or a
+/// position-independent one at a base address the caller names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placement {
+    /// `ET_EXEC`, loaded where it says.
+    Fixed,
+    /// `ET_DYN`, placed at this base address.
+    AtBase(u64),
+}
+
+/// What a validated [`Headers`] hands back besides passing: where execution begins and, for a
+/// position-independent file, its relocation tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Validated {
+    pub(crate) entry: u64,
+    pub(crate) relocation_tables: RelocationTables,
+}
+
+/// What [`Headers::validate_at_base`] keeps across the program headers it walks.
+struct AtBaseState {
+    entry: u64,
+    entry_ok: bool,
+    earlier_pages: [Option<SegmentPages>; MAXIMUM_PROGRAM_HEADERS],
+    dynamic: Option<DynamicSection>,
+    loads: [LoadView; MAXIMUM_PROGRAM_HEADERS],
+    load_count: usize,
+}
+
+impl AtBaseState {
+    fn new(entry: u64) -> Self {
+        AtBaseState {
+            entry,
+            entry_ok: false,
+            earlier_pages: [None; MAXIMUM_PROGRAM_HEADERS],
+            dynamic: None,
+            loads: [LoadView {
+                flags: 0,
+                offset: 0,
+                virtual_address: 0,
+                file_size_bytes: 0,
+                memory_size_bytes: 0,
+            }; MAXIMUM_PROGRAM_HEADERS],
+            load_count: 0,
+        }
     }
 }
 
@@ -115,9 +167,14 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// Every variant of [`Error`] except [`SegmentNotCongruent`](Error::SegmentNotCongruent) and the three a note
-    /// lookup returns: [`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment),
-    /// [`NoteOutOfBounds`](Error::NoteOutOfBounds) and [`DuplicateNote`](Error::DuplicateNote).
+    /// Every variant of [`Error`] except [`SegmentNotCongruent`](Error::SegmentNotCongruent), the
+    /// three a note lookup returns ([`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment),
+    /// [`NoteOutOfBounds`](Error::NoteOutOfBounds) and [`DuplicateNote`](Error::DuplicateNote)) and
+    /// those only the position-independent parses return, which
+    /// [`parse_position_independent`](Self::parse_position_independent) lists. An `ET_DYN` file
+    /// earns [`NeedsRelocation`](Error::NeedsRelocation).
+    /// [`parse_for_machine`](Self::parse_for_machine) and [`parse_with`](Self::parse_with) return
+    /// the same variants.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[cfg(any(
@@ -186,9 +243,139 @@ impl<'a> Elf<'a> {
     ///
     /// Name: ratified 2026-11-21 (UTC).
     pub fn parse_with(bytes: &'a [u8], machine: u16, page_bytes: PageBytes) -> Result<Self, Error> {
-        let headers = Headers::read(bytes, bytes.len(), machine)?;
-        headers.validate(page_bytes, Congruence::Unchecked)?;
-        Ok(Elf { bytes, headers })
+        let headers = Headers::read(bytes, bytes.len(), machine, Placement::Fixed)?;
+        let validated = headers.validate(page_bytes, Congruence::Unchecked, Placement::Fixed)?;
+        Ok(Elf {
+            bytes,
+            headers,
+            entry: validated.entry,
+            relocation_tables: validated.relocation_tables,
+        })
+    }
+
+    /// Accept a **static position-independent executable** (`ET_DYN`) placed at `base_address`.
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
+    /// [`relocations`](Self::relocations) yields the entries to apply.
+    ///
+    /// It refuses `ET_EXEC` with [`Error::NotPositionIndependent`], every other `e_type` with
+    /// [`Error::NotExecutable`], and a `PT_INTERP` header with [`Error::NeedsInterpreter`]. It
+    /// accepts one `PT_DYNAMIC` header and reads it. The base must be a multiple of the 4 KiB page
+    /// size and of the largest `p_align` of a loadable segment above 1, or the parse refuses it as
+    /// [`Error::MisalignedBaseAddress`]; a loadable segment whose `p_align` is above 1 and is not a
+    /// power of two earns [`Error::BadSegmentAlignment`]. Segments' file offsets need not agree
+    /// with their addresses modulo the page size, and [`Error::SegmentNotCongruent`] never comes
+    /// from here.
+    ///
+    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
+    /// too, because `e_type` is `ET_DYN` for both kinds; the caller must know that the file is a
+    /// program.
+    ///
+    /// **Who relocates.** The output of `gcc -static-pie` and of Rust for
+    /// `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with `crt-static`) carries its
+    /// own startup relocation code. Linux loads those files without applying any relocation, and a
+    /// loader leaves their entries alone; in particular it does not call an `IRELATIVE` resolver
+    /// before the program's startup code has run. Rust's `x86_64-unknown-none` output has no such
+    /// startup code and does carry `RELATIVE` entries as soon as it holds a table of function
+    /// pointers, so its loader must apply them. A [`Relocation::Relative`] entry says to write its
+    /// [`value`](RelativeRelocation::value); a [`Relocation::IndirectRelative`] entry says to call
+    /// its [`resolver_address`](IndirectRelativeRelocation::resolver_address) and write the
+    /// result. The crate applies neither.
+    ///
+    /// It exists on `aarch64`, `riscv64` and `x86_64`, like [`parse`](Self::parse).
+    ///
+    /// # Errors
+    ///
+    /// Every variant of [`Error`] except the note lookup's three and the `ET_EXEC` parse's
+    /// [`NeedsRelocation`](Error::NeedsRelocation), [`NeedsDynamicLinking`](Error::NeedsDynamicLinking)
+    /// and [`SegmentNotCongruent`](Error::SegmentNotCongruent).
+    ///
+    /// Name: provisional.
+    #[doc(alias = "parse_pie")]
+    #[cfg(any(
+        target_arch = "riscv64",
+        target_arch = "x86_64",
+        target_arch = "aarch64"
+    ))]
+    pub fn parse_position_independent(bytes: &'a [u8], base_address: u64) -> Result<Self, Error> {
+        Self::parse_position_independent_with(
+            bytes,
+            EXPECTED_MACHINE,
+            PageBytes::FOUR_KIBIBYTES,
+            base_address,
+        )
+    }
+
+    /// [`parse_position_independent`](Self::parse_position_independent), for a file built for
+    /// `machine` rather than for this build's own.
+    ///
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
+    ///
+    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
+    /// too, because `e_type` is `ET_DYN` for both kinds; the caller must know that the file is a
+    /// program. The output of `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and
+    /// `x86_64-unknown-linux-gnu` with `crt-static`) relocates itself, and a loader leaves its
+    /// entries alone; Rust's `x86_64-unknown-none` output does not, and its loader must apply
+    /// them. The crate applies no relocation and calls no `IRELATIVE` resolver.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse_position_independent`](Self::parse_position_independent) returns.
+    ///
+    /// Name: provisional.
+    #[doc(alias = "parse_pie_for_machine")]
+    pub fn parse_position_independent_for_machine(
+        bytes: &'a [u8],
+        machine: u16,
+        base_address: u64,
+    ) -> Result<Self, Error> {
+        Self::parse_position_independent_with(
+            bytes,
+            machine,
+            PageBytes::FOUR_KIBIBYTES,
+            base_address,
+        )
+    }
+
+    /// [`parse_position_independent_for_machine`](Self::parse_position_independent_for_machine) on
+    /// pages of `page_bytes` rather than of 4 KiB: the overlap check rounds to them, and the base
+    /// must be a multiple of them.
+    ///
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
+    ///
+    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
+    /// too; the caller must know that the file is a program. The output of `gcc -static-pie` and
+    /// of Rust for `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with `crt-static`)
+    /// relocates itself, and a loader leaves its entries alone; Rust's `x86_64-unknown-none`
+    /// output does not, and its loader must apply them. The crate applies no relocation and calls
+    /// no `IRELATIVE` resolver.
+    ///
+    /// # Errors
+    ///
+    /// The variants [`parse_position_independent`](Self::parse_position_independent) returns.
+    ///
+    /// Name: provisional.
+    #[doc(alias = "parse_pie_with")]
+    pub fn parse_position_independent_with(
+        bytes: &'a [u8],
+        machine: u16,
+        page_bytes: PageBytes,
+        base_address: u64,
+    ) -> Result<Self, Error> {
+        let placement = Placement::AtBase(base_address);
+        let headers = Headers::read(bytes, bytes.len(), machine, placement)?;
+        let validated = headers.validate(page_bytes, Congruence::Unchecked, placement)?;
+        Ok(Elf {
+            bytes,
+            headers,
+            entry: validated.entry,
+            relocation_tables: validated.relocation_tables,
+        })
     }
 
     /// The `i`th program header, if it is a `PT_LOAD`, with its bytes.
@@ -197,8 +384,20 @@ impl<'a> Elf<'a> {
             return Ok(None);
         };
         let header = load.header;
+        let offset = program_header_offset(
+            self.headers.phoff,
+            i,
+            self.headers.phentsize,
+            self.headers.table_end,
+        )
+        .ok_or(Error::ProgramHeadersOutOfBounds {
+            needed_bytes: self.headers.table_end,
+        })?;
+        let virtual_address =
+            rebased_virtual_address(self.headers.base_address, header.virtual_address)
+                .ok_or(Error::VirtualAddressOverflow { index: i, offset })?;
         Ok(Some(Segment {
-            virtual_address: header.virtual_address,
+            virtual_address,
             physical_address: header.physical_address,
             memory_size_bytes: header.memory_size_bytes,
             flags: header.flags,
@@ -209,11 +408,12 @@ impl<'a> Elf<'a> {
     }
 
     /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    /// For a position-independent executable this is `base_address + e_entry`.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn entry(&self) -> u64 {
-        self.headers.entry
+        self.entry
     }
 
     /// The segments to map, in file order.
@@ -325,6 +525,10 @@ pub struct Headers<'a> {
     /// The file's length, or `usize::MAX` for a length the target cannot hold.
     file_size_bytes: usize,
     entry: u64,
+    /// The base address the headers place the file at: 0 for `ET_EXEC`.
+    base_address: u64,
+    /// The `e_machine` the parse was asked for, which names a relocation type's machine.
+    machine: u16,
     phoff: usize,
     phnum: usize,
     phentsize: usize,
@@ -407,13 +611,18 @@ impl<'a> Headers<'a> {
         // A length the target cannot hold is longer than any range a header can name on it.
         let file_size_bytes = usize::try_from(file_size_bytes).unwrap_or(usize::MAX);
         let head = &head[..head.len().min(file_size_bytes)];
-        let headers = Self::read(head, file_size_bytes, machine)?;
-        headers.validate(page_bytes, Congruence::Required)?;
+        let headers = Self::read(head, file_size_bytes, machine, Placement::Fixed)?;
+        headers.validate(page_bytes, Congruence::Required, Placement::Fixed)?;
         Ok(headers)
     }
 
     /// The header checks, and where the program header table lies, before any segment is read.
-    fn read(head: &'a [u8], file_size_bytes: usize, machine: u16) -> Result<Self, Error> {
+    fn read(
+        head: &'a [u8],
+        file_size_bytes: usize,
+        machine: u16,
+        placement: Placement,
+    ) -> Result<Self, Error> {
         if head.len() < EHDR_SIZE_BYTES {
             return Err(Error::TooSmall);
         }
@@ -440,10 +649,11 @@ impl<'a> Headers<'a> {
         if e_machine != machine {
             return Err(Error::WrongMachine { machine: e_machine });
         }
-        match e_type {
-            ET_EXEC => {}
-            ET_DYN => return Err(Error::NeedsRelocation),
-            _ => return Err(Error::NotExecutable),
+        match (placement, e_type) {
+            (Placement::Fixed, ET_EXEC) | (Placement::AtBase(_), ET_DYN) => {}
+            (Placement::Fixed, ET_DYN) => return Err(Error::NeedsRelocation),
+            (Placement::AtBase(_), ET_EXEC) => return Err(Error::NotPositionIndependent),
+            (_, _) => return Err(Error::NotExecutable),
         }
 
         let entry = u64le(head, 24);
@@ -453,11 +663,17 @@ impl<'a> Headers<'a> {
             phnum,
             end: table_end,
         } = program_header_table(head)?;
+        let base_address = match placement {
+            Placement::Fixed => 0,
+            Placement::AtBase(base_address) => base_address,
+        };
 
         Ok(Headers {
             head,
             file_size_bytes,
             entry,
+            base_address,
+            machine,
             phoff,
             phnum,
             phentsize,
@@ -465,8 +681,25 @@ impl<'a> Headers<'a> {
         })
     }
 
-    /// Every check, before the caller maps a single page.
-    fn validate(&self, page_bytes: PageBytes, congruence: Congruence) -> Result<(), Error> {
+    /// Every check, before the caller maps a single page. [`Placement::Fixed`] keeps the
+    /// `ET_EXEC` behavior; [`Placement::AtBase`] is the position-independent path.
+    fn validate(
+        &self,
+        page_bytes: PageBytes,
+        congruence: Congruence,
+        placement: Placement,
+    ) -> Result<Validated, Error> {
+        match placement {
+            Placement::Fixed => self.validate_fixed(page_bytes, congruence),
+            Placement::AtBase(base_address) => self.validate_at_base(page_bytes, base_address),
+        }
+    }
+
+    fn validate_fixed(
+        &self,
+        page_bytes: PageBytes,
+        congruence: Congruence,
+    ) -> Result<Validated, Error> {
         let mut entry_ok = false;
         let mut earlier_pages: [Option<SegmentPages>; MAXIMUM_PROGRAM_HEADERS] =
             [None; MAXIMUM_PROGRAM_HEADERS];
@@ -539,6 +772,180 @@ impl<'a> Headers<'a> {
         if !entry_ok {
             return Err(Error::EntryNotExecutable);
         }
+        Ok(Validated {
+            entry: self.entry,
+            relocation_tables: RelocationTables::EMPTY,
+        })
+    }
+
+    /// The position-independent checks, in the order a base address, the entry point, every
+    /// rebased segment and then the dynamic section are validated.
+    fn validate_at_base(
+        &self,
+        page_bytes: PageBytes,
+        base_address: u64,
+    ) -> Result<Validated, Error> {
+        self.check_at_base_alignment(page_bytes, base_address)?;
+        let entry = rebased_virtual_address(base_address, self.entry)
+            .ok_or(Error::EntryVirtualAddressOverflow)?;
+        let mut state = AtBaseState::new(entry);
+        for i in 0..self.phnum {
+            self.at_base_header(i, base_address, page_bytes, &mut state)?;
+        }
+        if !state.entry_ok {
+            return Err(Error::EntryNotExecutable);
+        }
+        let relocation_tables = match state.dynamic {
+            Some(dynamic) => parse_dynamic_section(
+                self.head,
+                dynamic,
+                &state.loads,
+                state.load_count,
+                base_address,
+                self.machine,
+            )?,
+            None => RelocationTables::new(base_address, self.machine),
+        };
+        Ok(Validated {
+            entry,
+            relocation_tables,
+        })
+    }
+
+    /// Every loadable segment's `p_align` above 1 is a power of two, and the base address is a
+    /// multiple of the page size and of the largest one.
+    fn check_at_base_alignment(
+        &self,
+        page_bytes: PageBytes,
+        base_address: u64,
+    ) -> Result<(), Error> {
+        let mut load_alignment = 0u64;
+        for i in 0..self.phnum {
+            let offset = program_header_offset(self.phoff, i, self.phentsize, self.table_end)
+                .ok_or(Error::ProgramHeadersOutOfBounds {
+                    needed_bytes: self.table_end,
+                })?;
+            let ph = &self.head[offset..offset + PHDR_SIZE_BYTES];
+            if u32le(ph, 0) != PT_LOAD {
+                continue;
+            }
+            let alignment = u64le(ph, 48);
+            if alignment > 1 && !alignment.is_power_of_two() {
+                return Err(Error::BadSegmentAlignment { index: i, offset });
+            }
+            load_alignment = load_alignment.max(alignment);
+        }
+        if let Some(alignment) = base_alignment_refusal(base_address, page_bytes, load_alignment) {
+            return Err(Error::MisalignedBaseAddress {
+                base_address,
+                alignment,
+            });
+        }
+        Ok(())
+    }
+
+    /// The checks one program header earns on the position-independent path, and the state the
+    /// walk keeps across headers.
+    fn at_base_header(
+        &self,
+        i: usize,
+        base_address: u64,
+        page_bytes: PageBytes,
+        state: &mut AtBaseState,
+    ) -> Result<(), Error> {
+        let offset = program_header_offset(self.phoff, i, self.phentsize, self.table_end).ok_or(
+            Error::ProgramHeadersOutOfBounds {
+                needed_bytes: self.table_end,
+            },
+        )?;
+        let ph = &self.head[offset..offset + PHDR_SIZE_BYTES];
+        let kind = u32le(ph, 0);
+
+        if kind == PT_INTERP {
+            return Err(Error::NeedsInterpreter { index: i, offset });
+        }
+        if kind == PT_DYNAMIC {
+            if state.dynamic.is_some() {
+                return Err(Error::DuplicateDynamicSegment { index: i, offset });
+            }
+            let overflow = Error::SegmentOffsetOverflow { index: i, offset };
+            let start = usize::try_from(u64le(ph, 8)).map_err(|_| overflow)?;
+            let size = usize::try_from(u64le(ph, 32)).map_err(|_| overflow)?;
+            let end = start.checked_add(size).ok_or(overflow)?;
+            if end > self.file_size_bytes {
+                return Err(Error::SegmentOutOfBounds { index: i, offset });
+            }
+            if size % DYNAMIC_ENTRY_SIZE_BYTES != 0 {
+                return Err(Error::BadDynamicSegmentSize { index: i, offset });
+            }
+            state.dynamic = Some(DynamicSection {
+                index: i,
+                header_offset: offset,
+                start,
+                end,
+            });
+            return Ok(());
+        }
+        if kind == crate::note::PT_NOTE {
+            return self.note_at(i);
+        }
+        let Some(load) = self.load_at(i)? else {
+            return Ok(());
+        };
+        let seg = load.header;
+        let writable = seg.flags & WRITABLE != 0;
+        let executable = seg.flags & EXECUTABLE != 0;
+        let readable = seg.flags & READABLE != 0;
+        if writable && executable {
+            return Err(Error::WritableAndExecutable { index: i, offset });
+        }
+        if !readable && !executable {
+            return Err(Error::SegmentUnreachable { index: i, offset });
+        }
+        let Some((start, _end)) =
+            rebased_segment_range(base_address, seg.virtual_address, seg.memory_size_bytes)
+        else {
+            return Err(Error::VirtualAddressOverflow { index: i, offset });
+        };
+        page_rounded_end(start, seg.memory_size_bytes, page_bytes)
+            .ok_or(Error::PageRoundedEndOverflow { index: i, offset })?;
+        if executable && state.entry >= start && state.entry - start < seg.file_size_bytes {
+            state.entry_ok = true;
+        }
+        let rebased = Segment {
+            virtual_address: start,
+            physical_address: seg.physical_address,
+            memory_size_bytes: seg.memory_size_bytes,
+            flags: seg.flags,
+            offset: seg.offset,
+            alignment: seg.alignment,
+            data: &[],
+        };
+        let ours = rebased.page_range(page_bytes);
+        for (j, earlier) in state.earlier_pages[..i].iter().enumerate() {
+            let Some(theirs) = earlier else {
+                continue;
+            };
+            if ours.start < theirs.end && theirs.start < ours.end {
+                return Err(Error::SegmentsOverlap {
+                    index: i,
+                    offset,
+                    earlier_index: j,
+                });
+            }
+        }
+        state.earlier_pages[i] = Some(SegmentPages {
+            start: ours.start,
+            end: ours.end,
+        });
+        state.loads[state.load_count] = LoadView {
+            flags: seg.flags,
+            offset: seg.offset,
+            virtual_address: seg.virtual_address,
+            file_size_bytes: seg.file_size_bytes,
+            memory_size_bytes: seg.memory_size_bytes,
+        };
+        state.load_count += 1;
         Ok(())
     }
 

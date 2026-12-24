@@ -1,7 +1,7 @@
 //! **Why a file was refused**: the one error type of the crate, shared by the parse and the note
 //! lookup.
 
-/// Why [`Elf::parse`](crate::Elf::parse), `Headers::parse` or a note lookup refused a file.
+/// Why a parse or a note lookup refused a file.
 ///
 /// One enum for the whole crate, since the parses and the note lookup refuse many of the same
 /// things. A program header's refusal carries its `index` in the table and its `offset` in the
@@ -76,7 +76,9 @@ pub enum Error {
         /// Name: ratified 2026-12-09 (UTC).
         machine: u16,
     },
-    /// A position-independent executable (PIE) or shared object, which expects a dynamic linker to relocate it.
+    /// A position-independent executable (PIE) or shared object handed to
+    /// [`Elf::parse`](crate::Elf::parse). It does not choose its own addresses, so the fixed-address
+    /// parse refuses it; the position-independent parses accept a static one.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     NeedsRelocation,
@@ -103,8 +105,10 @@ pub enum Error {
         /// Name: ratified 2026-12-09 (UTC).
         offset: usize,
     },
-    /// A `PT_DYNAMIC` program header: the file carries dynamic linking information (needed
-    /// libraries, symbols to bind, relocations to apply) that only a dynamic linker acts on.
+    /// A `PT_DYNAMIC` program header handed to [`Elf::parse`](crate::Elf::parse): the file carries
+    /// dynamic linking information (needed libraries, symbols to bind, relocations to apply) that
+    /// only a dynamic linker acts on. Only the `ET_EXEC` parses return it; the
+    /// position-independent parses accept one `PT_DYNAMIC` and read it.
     ///
     /// Name: ratified 2026-12-09 (UTC).
     #[non_exhaustive]
@@ -156,7 +160,9 @@ pub enum Error {
         count: usize,
     },
     /// A segment's file contents run off the end of the file. `p_offset + p_filesz` is hostile,
-    /// and a loader that trusted it would map whatever follows the buffer into a process.
+    /// and a loader that trusted it would map whatever follows the buffer into a process. It
+    /// covers a `PT_NOTE` and a `PT_DYNAMIC` header too, whose `p_offset` and `p_filesz` are the
+    /// only fields the parse reads.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[non_exhaustive]
@@ -170,7 +176,9 @@ pub enum Error {
         /// Name: ratified 2026-12-09 (UTC).
         offset: usize,
     },
-    /// A segment's `p_offset` or `p_filesz` does not fit a `usize`, or their sum does not.
+    /// A segment's `p_offset` or `p_filesz` does not fit a `usize`, or their sum does not. It
+    /// covers a `PT_NOTE` and a `PT_DYNAMIC` header too, whose `p_offset` and `p_filesz` are the
+    /// only fields the parse reads.
     ///
     /// Name: ratified 2026-12-09 (UTC).
     #[non_exhaustive]
@@ -350,6 +358,246 @@ pub enum Error {
         /// Name: ratified 2026-12-09 (UTC).
         offset: usize,
     },
+    /// A fixed-address executable (`ET_EXEC`) handed to a position-independent entry point. The
+    /// position-independent parses accept `ET_DYN` only, and [`Elf::parse`](crate::Elf::parse)
+    /// keeps refusing `ET_DYN`.
+    ///
+    /// Name: provisional.
+    NotPositionIndependent,
+    /// `base_address` is not a multiple of the alignment the parse found first: the page size it
+    /// was given, or, when the base is page-aligned, the largest `p_align` of a loadable segment
+    /// above 1. A loadable segment's `p_align` of 0 or 1 asks for no alignment.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    MisalignedBaseAddress {
+        /// The base address the caller named.
+        ///
+        /// Name: provisional.
+        base_address: u64,
+        /// The alignment the base did not meet: the page size, or a loadable segment's `p_align`.
+        ///
+        /// Name: provisional.
+        alignment: u64,
+    },
+    /// A `PT_LOAD` whose `p_align` is above 1 and is not a power of two. Only the
+    /// position-independent parses check it.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    BadSegmentAlignment {
+        /// The program header that names the segment, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that program header starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `DT_NEEDED` entry: the file names a shared library it needs, which a static program does
+    /// not.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    NeedsLibrary {
+        /// The dynamic entry's index in the dynamic section, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that dynamic entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A second `PT_DYNAMIC` program header. A file carries one dynamic section.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    DuplicateDynamicSegment {
+        /// The program header that names the second dynamic section, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that program header starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `PT_DYNAMIC` program header whose `p_filesz` is not a multiple of the 16-byte dynamic
+    /// entry, so its bytes do not hold whole entries.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    BadDynamicSegmentSize {
+        /// The program header that names the dynamic section, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that program header starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `PT_DYNAMIC` program header whose entries hold no `DT_NULL`, so the section has no end.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    UnterminatedDynamicSegment {
+        /// The program header that names the dynamic section, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that program header starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A dynamic entry whose tag names a relocation table in a format the crate does not read.
+    /// Ignoring it would hide relocations behind an empty list.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    UnsupportedDynamicEntry {
+        /// The entry's tag.
+        ///
+        /// Name: provisional.
+        tag: i64,
+        /// Where the entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `DT_PLTREL` entry whose value is not `DT_RELA` (7), so the procedure-linkage table is not
+    /// in the `Elf64_Rela` format the crate reads.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    UnsupportedRelocationFormat {
+        /// The value the entry names.
+        ///
+        /// Name: provisional.
+        value: u64,
+        /// Where the `DT_PLTREL` entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `DT_RELAENT` entry whose value is not 24, the size of an `Elf64_Rela` entry.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    BadRelocationEntrySize {
+        /// The value the entry names.
+        ///
+        /// Name: provisional.
+        entry_size_bytes: u64,
+        /// Where the `DT_RELAENT` entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A `DT_RELASZ` or `DT_PLTRELSZ` value that is not a multiple of the 24-byte relocation
+    /// entry, so the table does not hold whole entries.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    BadRelocationTableSize {
+        /// The size the entry names.
+        ///
+        /// Name: provisional.
+        size_bytes: u64,
+        /// Where the entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// The address plus the size of the `DT_RELA` or `DT_JMPREL` table overflows a `u64`.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationTableOffsetOverflow {
+        /// Where the table's address entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// The `DT_RELA` or `DT_JMPREL` table does not lie wholly inside the file bytes of one
+    /// `PT_LOAD` segment, or one of its address and size entries has no matching partner.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationTableOutOfBounds {
+        /// Where the dynamic entry that named the table starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A relocation entry whose type is neither the machine's `RELATIVE` nor its `IRELATIVE`.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    UnsupportedRelocation {
+        /// The 32-bit relocation type from `r_info`.
+        ///
+        /// Name: provisional.
+        kind: u32,
+        /// Where the relocation entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// A relocation entry of either supported kind whose symbol index is not 0.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationWithSymbol {
+        /// Where the relocation entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+        /// The symbol index from the upper 32 bits of `r_info`.
+        ///
+        /// Name: provisional.
+        symbol_index: u32,
+    },
+    /// `base_address + r_offset` or `base_address + r_addend` does not fit a `u64`. A signed
+    /// addend below 0 that takes the sum below 0 refuses here too.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationVirtualAddressOverflow {
+        /// Where the relocation entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// The eight bytes at `r_offset` do not lie inside the memory range of one writable `PT_LOAD`
+    /// segment.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationTargetOutOfBounds {
+        /// Where the relocation entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// An `IRELATIVE` entry whose `r_addend` does not lie inside the file bytes of one executable
+    /// `PT_LOAD` segment.
+    ///
+    /// Name: provisional.
+    #[non_exhaustive]
+    RelocationResolverNotExecutable {
+        /// Where the relocation entry starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
+    /// `base_address + e_entry` overflows.
+    ///
+    /// Name: provisional.
+    EntryVirtualAddressOverflow,
 }
 
 impl core::fmt::Display for Error {
@@ -450,6 +698,110 @@ impl core::fmt::Display for Error {
                 "the owner and type asked for appear more than once, again at byte {offset} of a \
                  note segment"
             ),
+            _ => self.fmt_position_independent(f),
+        }
+    }
+}
+
+impl Error {
+    /// The sentence for a refusal only the position-independent parse returns. Naming the
+    /// fixed-address variants makes the match exhaustive, so a later variant fails to compile until
+    /// it has a sentence here.
+    #[rustfmt::skip]
+    fn fmt_position_independent(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            Error::NotPositionIndependent => f.write_str(
+                "a fixed-address executable, which the position-independent parse does not accept",
+            ),
+            Error::MisalignedBaseAddress {
+                base_address,
+                alignment,
+            } => write!(
+                f,
+                "the base address {base_address:#x} is not aligned to {alignment}"
+            ),
+            Error::BadSegmentAlignment { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: a loadable segment's alignment is not a power of two"
+            ),
+            Error::NeedsLibrary { index, offset } => write!(
+                f,
+                "dynamic entry {index} at byte {offset}: the file needs a shared library"
+            ),
+            Error::DuplicateDynamicSegment { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: a second dynamic section"
+            ),
+            Error::BadDynamicSegmentSize { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the dynamic section's size is not a whole number of entries"
+            ),
+            Error::UnterminatedDynamicSegment { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the dynamic section ends without a null entry"
+            ),
+            Error::UnsupportedDynamicEntry { tag, offset } => write!(
+                f,
+                "a dynamic entry of tag {tag} at byte {offset}: a relocation table in a format the parser does not read"
+            ),
+            Error::UnsupportedRelocationFormat { value, offset } => write!(
+                f,
+                "a dynamic entry at byte {offset}: the procedure-linkage table's format is {value}, not RELA"
+            ),
+            Error::BadRelocationEntrySize {
+                entry_size_bytes,
+                offset,
+            } => write!(
+                f,
+                "a dynamic entry at byte {offset}: the relocation entry size is {entry_size_bytes}, not 24"
+            ),
+            Error::BadRelocationTableSize { size_bytes, offset } => write!(
+                f,
+                "a dynamic entry at byte {offset}: a relocation table of {size_bytes} bytes is not a whole number of entries"
+            ),
+            Error::RelocationTableOffsetOverflow { offset } => write!(
+                f,
+                "a dynamic entry at byte {offset}: the relocation table's address and size overflow"
+            ),
+            Error::RelocationTableOutOfBounds { offset } => write!(
+                f,
+                "a dynamic entry at byte {offset}: a relocation table does not lie inside one loadable segment"
+            ),
+            Error::UnsupportedRelocation { kind, offset } => write!(
+                f,
+                "a relocation of type {kind} at byte {offset}: neither RELATIVE nor IRELATIVE for the machine"
+            ),
+            Error::RelocationWithSymbol {
+                offset,
+                symbol_index,
+            } => write!(
+                f,
+                "a relocation at byte {offset}: it names symbol {symbol_index}, not 0"
+            ),
+            Error::RelocationVirtualAddressOverflow { offset } => write!(
+                f,
+                "a relocation at byte {offset}: the base address plus its offset or addend overflows"
+            ),
+            Error::RelocationTargetOutOfBounds { offset } => write!(
+                f,
+                "a relocation at byte {offset}: its eight bytes do not lie in a writable segment"
+            ),
+            Error::RelocationResolverNotExecutable { offset } => write!(
+                f,
+                "an IRELATIVE relocation at byte {offset}: its resolver is not inside an executable segment"
+            ),
+            Error::EntryVirtualAddressOverflow => {
+                f.write_str("the base address plus the entry point overflows")
+            }
+            Error::TooSmall | Error::BadMagic | Error::Not64Bit | Error::NotLittleEndian | Error::BadVersion
+            | Error::WrongMachine { .. } | Error::NeedsRelocation | Error::NotExecutable | Error::NeedsInterpreter { .. }
+            | Error::NeedsDynamicLinking { .. } | Error::ProgramHeaderEntryTooSmall { .. } | Error::ProgramHeadersOffsetOverflow
+            | Error::ProgramHeadersOutOfBounds { .. } | Error::TooManyProgramHeaders { .. } | Error::SegmentOutOfBounds { .. }
+            | Error::SegmentOffsetOverflow { .. } | Error::MemorySmallerThanFile { .. } | Error::MemorySizeZero { .. }
+            | Error::WritableAndExecutable { .. } | Error::SegmentUnreachable { .. } | Error::SegmentsOverlap { .. }
+            | Error::EntryNotExecutable | Error::VirtualAddressOverflow { .. } | Error::PageRoundedEndOverflow { .. }
+            | Error::SegmentNotCongruent { .. } | Error::BadNoteSegmentAlignment { .. } | Error::NoteOutOfBounds { .. }
+            | Error::DuplicateNote { .. } => Ok(()),
         }
     }
 }

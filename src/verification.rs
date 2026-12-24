@@ -139,3 +139,143 @@ fn only_interpreter_and_dynamic_headers_are_refused() {
         _ => assert!(refusal.is_none()),
     }
 }
+
+/// Falsification: replayable `falsifications/verification.base_alignment_refusal_is_exact.patch`
+/// **The base-alignment refusal is exact.** Under `base_alignment_refusal`, `None` means the base
+/// is a multiple of the page size and of `load_alignment` when that is above 1, and `Some(a)`
+/// means `a` is one of those two values and the base is not a multiple of it. For every base and
+/// every power-of-two page size and load alignment.
+#[kani::proof]
+fn base_alignment_refusal_is_exact() {
+    let base_address: u64 = kani::any();
+    let page_shift: u8 = kani::any();
+    let load_shift: u8 = kani::any();
+    kani::assume(page_shift < 64);
+    kani::assume(load_shift < 64);
+    let page_bytes = PageBytes::new(1u64 << page_shift).unwrap();
+    let load_alignment = 1u64 << load_shift;
+    match base_alignment_refusal(base_address, page_bytes, load_alignment) {
+        None => {
+            assert_eq!(base_address % page_bytes.get(), 0);
+            assert!(load_alignment <= 1 || base_address % load_alignment == 0);
+        }
+        Some(alignment) => {
+            assert!(alignment == page_bytes.get() || alignment == load_alignment);
+            assert_ne!(base_address % alignment, 0);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.rebased_virtual_address_is_the_checked_sum.patch`
+/// **A rebased address is the checked sum.** `Some(v)` is `base_address + offset`, and `None` is
+/// an addition that overflows.
+#[kani::proof]
+fn rebased_virtual_address_is_the_checked_sum() {
+    let base_address: u64 = kani::any();
+    let offset: u64 = kani::any();
+    match rebased_virtual_address(base_address, offset) {
+        Some(value) => assert_eq!(Some(value), base_address.checked_add(offset)),
+        None => assert!(base_address.checked_add(offset).is_none()),
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.rebased_segment_range_is_the_checked_sum.patch`
+/// **A rebased segment range is the checked sum.** `Some((start, end))` is `base_address +
+/// virtual_address` and that plus `memory_size_bytes`, and `None` means one of those additions
+/// overflows.
+#[kani::proof]
+fn rebased_segment_range_is_the_checked_sum() {
+    let base_address: u64 = kani::any();
+    let virtual_address: u64 = kani::any();
+    let memory_size_bytes: u64 = kani::any();
+    match rebased_segment_range(base_address, virtual_address, memory_size_bytes) {
+        Some((start, end)) => {
+            assert_eq!(Some(start), base_address.checked_add(virtual_address));
+            assert_eq!(Some(end), start.checked_add(memory_size_bytes));
+        }
+        None => assert!(
+            base_address.checked_add(virtual_address).is_none()
+                || base_address
+                    .checked_add(virtual_address)
+                    .and_then(|start| start.checked_add(memory_size_bytes))
+                    .is_none()
+        ),
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.rebased_relocation_number_is_the_signed_sum.patch`
+/// **A rebased relocation number is the exact signed sum.** `Some(v)` is `base_address + r_addend`
+/// within `0..=u64::MAX`, and `None` is a sum outside that range.
+#[kani::proof]
+fn rebased_relocation_number_is_the_signed_sum() {
+    let base_address: u64 = kani::any();
+    let addend: i64 = kani::any();
+    let expected = u64::try_from(i128::from(base_address) + i128::from(addend)).ok();
+    assert_eq!(rebased_relocation_number(base_address, addend), expected);
+}
+
+/// Falsification: replayable `falsifications/verification.relocation_table_end_is_the_checked_sum.patch`
+/// **A relocation table's end is the checked sum.** `Some(end)` is `table_virtual_address + size`,
+/// and `None` is an addition that overflows.
+#[kani::proof]
+fn relocation_table_end_is_the_checked_sum() {
+    let table_virtual_address: u64 = kani::any();
+    let size: u64 = kani::any();
+    match relocation_table_end(table_virtual_address, size) {
+        Some(end) => assert_eq!(Some(end), table_virtual_address.checked_add(size)),
+        None => assert!(table_virtual_address.checked_add(size).is_none()),
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_relocation_table_in_a_segment_has_an_in_bounds_file_range.patch`
+/// **A table mapped into a segment's file bytes is inside them.** When
+/// `relocation_table_file_range` returns `Some((start, end))`, the table lies inside the segment's
+/// file-backed virtual range, `start` is the segment's file start plus the delta, `end - start` is
+/// the table size, and both lie within the segment's file range.
+#[kani::proof]
+fn a_relocation_table_in_a_segment_has_an_in_bounds_file_range() {
+    let table_virtual_address: u64 = kani::any();
+    let table_end: u64 = kani::any();
+    let segment_virtual_address: u64 = kani::any();
+    let segment_file_size: u64 = kani::any();
+    let segment_file_start: usize = kani::any();
+    let segment_file_end: usize = kani::any();
+    if let Some((start, end)) = relocation_table_file_range(
+        table_virtual_address,
+        table_end,
+        segment_virtual_address,
+        segment_file_size,
+        segment_file_start,
+        segment_file_end,
+    ) {
+        assert!(table_virtual_address >= segment_virtual_address);
+        let segment_virtual_end = segment_virtual_address
+            .checked_add(segment_file_size)
+            .unwrap();
+        assert!(table_end <= segment_virtual_end);
+        let delta = usize::try_from(table_virtual_address - segment_virtual_address).unwrap();
+        assert_eq!(Some(start), segment_file_start.checked_add(delta));
+        let table_size = usize::try_from(table_end - table_virtual_address).unwrap();
+        assert_eq!(Some(end), start.checked_add(table_size));
+        assert!(start >= segment_file_start);
+        assert!(end <= segment_file_end);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_relocation_target_is_eight_bytes_inside_its_segment.patch`
+/// **The eight-byte target test is exact.** The helper returns true exactly when `r_offset >=
+/// segment_virtual_address` and `r_offset + 8 <= segment_virtual_address + memory_size_bytes`,
+/// with both sums taken in `u128`; it returns false otherwise.
+#[kani::proof]
+fn a_relocation_target_is_eight_bytes_inside_its_segment() {
+    let r_offset: u64 = kani::any();
+    let segment_virtual_address: u64 = kani::any();
+    let memory_size_bytes: u64 = kani::any();
+    let expected = r_offset >= segment_virtual_address
+        && u128::from(r_offset) + 8
+            <= u128::from(segment_virtual_address) + u128::from(memory_size_bytes);
+    assert_eq!(
+        relocation_target_is_inside(r_offset, segment_virtual_address, memory_size_bytes),
+        expected
+    );
+}

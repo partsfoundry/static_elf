@@ -1,20 +1,26 @@
 # static_elf
 
+[![crates.io](https://img.shields.io/crates/v/static_elf.svg)](https://crates.io/crates/static_elf)
+[![docs.rs](https://img.shields.io/docsrs/static_elf)](https://docs.rs/static_elf)
 [![check](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/static_elf#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.85%2B-blue.svg)](https://github.com/partsfoundry/static_elf/blob/main/Cargo.toml)
 
 The front half of a program loader. It parses a static, little-endian, 64-bit ELF (Executable and
-Linkable Format) executable (`ET_EXEC`) for one machine. It checks everything a loader needs before
-it maps a page, and it hands back the segments to map. It reads program headers only, never section headers. It also finds one note in
-a `PT_NOTE` segment, over a whole image or one segment at a time. It is `no_std`, needs no
-allocator and has no dependencies.
+Linkable Format) executable for one machine: an `ET_EXEC` loaded where it says, or a static
+position-independent executable (`ET_DYN`) placed at a base address the caller names. It checks
+everything a loader needs before it maps a page, and hands back the segments and, for a
+position-independent file, the relocations. It reads program headers, never section headers. It also finds one note in a `PT_NOTE` segment, over a whole image or one segment at a
+time. It is `no_std`, needs no allocator and has no dependencies.
 
-It does not relocate, link or run anything. The parse refuses a position-independent executable, a
-shared object and a dynamically linked program: an `ET_EXEC` with a `PT_INTERP` or `PT_DYNAMIC`
-program header, such as one from `gcc -no-pie` without `-static`. A reader that must accept every
-well-formed ELF file wants a general reader such as `object` or `goblin`.
+It does not relocate, link or run anything. `Elf::parse` refuses a position-independent executable
+and a shared object; every parse refuses a dynamically linked program: a `PT_INTERP` header, or an
+`ET_EXEC` with a `PT_DYNAMIC` one, such as `gcc -no-pie` without `-static`. The
+position-independent entry points accept a static `ET_DYN`, a shared object included when its
+`e_entry` lies in an executable segment, since `e_type` is the same; the caller must know the file
+is a program. A reader that must accept every well-formed ELF file
+wants a general reader such as `object` or `goblin`.
 
 ## EXAMPLES
 
@@ -37,6 +43,61 @@ fn entry(bytes: &[u8]) -> Result<u64, Error> {
 }
 ```
 
+The same loop at a base address, plus relocations (needs 0.2.0, unreleased), which only the caller knows whether to apply:
+
+```rust
+use static_elf::{Elf, Error, PageBytes, Relocation};
+
+fn map_position_independent(
+    bytes: &[u8],
+    base_address: u64,
+    program_relocates_itself: bool,
+) -> Result<u64, Error> {
+    let elf = Elf::parse_position_independent_for_machine(
+        bytes,
+        static_elf::MACHINE_X86_64,
+        base_address,
+    )?;
+    for segment in elf.segments() {
+        let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
+        // Map `pages` with the segment's permissions and copy `segment.data()` to
+        // `segment.virtual_address()`, zeroing the rest of `segment.memory_size_bytes()`.
+        let _ = pages;
+    }
+    if !program_relocates_itself {
+        for relocation in elf.relocations() {
+            match relocation {
+                Relocation::Relative(entry) => {
+                    // Write `entry.value()` at `entry.virtual_address()`.
+                    let _ = (entry.value(), entry.virtual_address());
+                }
+                Relocation::IndirectRelative(_) => {}
+                _ => unimplemented!("a relocation kind this loader does not apply"),
+            }
+        }
+        for relocation in elf.relocations() {
+            if let Relocation::IndirectRelative(entry) = relocation {
+                // Call `entry.resolver_address()` and write the result at
+                // `entry.virtual_address()`.
+                let _ = (entry.resolver_address(), entry.virtual_address());
+            }
+        }
+    }
+    Ok(elf.entry())
+}
+```
+
+The entries mean one of two things: a `Relocation::Relative` says to write its `value()` at its
+`virtual_address()`, and a `Relocation::IndirectRelative` says to call its `resolver_address()` and
+write the result at its `virtual_address()`. The crate applies neither. Apply every `Relative`
+entry before any resolver: file order does not promise it. The output of
+`gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with
+`crt-static`) carries its own startup relocation code. Linux loads those files without applying any
+relocation, and a loader leaves their entries alone; in particular it does not call an `IRELATIVE`
+resolver before the program's startup code has run. Rust's `x86_64-unknown-none` output
+has no such code and does carry `RELATIVE` entries as soon as it holds a table of function
+pointers, so its loader must apply them. The crate cannot tell which kind of file it was given.
+
 `Elf::program_headers` yields every program header, among them the `PT_TLS` template and the
 `PT_GNU_STACK` permissions that a loader may need and `segments` leaves out. The parse checks a
 `PT_LOAD` header in full and the file range of every `PT_NOTE` header, while the other headers hold
@@ -55,8 +116,14 @@ gcc -static -no-pie -o hello hello.c
 cargo run --example parse_static_executable -- hello
 ```
 
-The parse refuses default `gcc`, `gcc -no-pie`, `gcc -static-pie` and default `rustc` output. For
-16 or 64 KiB pages, add `-Wl,-z,max-page-size=65536` to the `gcc` link; such a file passes
+`Elf::parse` refuses default `gcc`, `gcc -no-pie`, `gcc -static-pie` and default `rustc` output. A
+static `gcc -static-pie` file is what `Elf::parse_position_independent_for_machine` accepts:
+
+```sh
+gcc -static-pie -o hello hello.c
+```
+
+For 16 or 64 KiB pages, add `-Wl,-z,max-page-size=65536` to the `gcc` link; such a file passes
 `Elf::parse_with` and `Headers::parse_with` at 4, 16 and 64 KiB pages.
 
 ### Reading a file a page at a time
@@ -136,14 +203,15 @@ Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 b
 
 ## What is proven
 
-Twelve Kani harnesses. Eight in `src/verification.rs` prove the per-segment bounds check panic-free,
-in bounds, free of address overflow and refusing a segment whose memory size is 0. They prove a
-program-header offset a whole header inside the table, and a page-rounded end that passes exact.
-They prove `Segment::page_range` panic-free and ordered for every power-of-two page size, and only
-`PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Four in `src/note.rs` prove panic-free
-and in bounds the search for note segments and the decoder that the lookup and the listing share.
-Totality of `Elf::parse` over every byte string is past bounded model checking. The tests cover
-the specific hostile files by example.
+Nineteen Kani harnesses, fifteen of them in `src/verification.rs`. Eight of those prove the
+per-segment bounds check panic-free and in bounds, the program-header offset a whole header inside
+the table, and a page-rounded end exact. They also prove `Segment::page_range` panic-free and
+ordered for every power-of-two page size, and only `PT_INTERP` and `PT_DYNAMIC` refused as dynamic
+linking. The other seven prove the base-alignment refusal exact, the rebased address, segment
+range, signed addend and table end checked sums, a table's file range inside its segment, and the
+eight-byte target test exact. Four in `src/note.rs` prove the note search and decoder panic-free
+and in bounds. Totality of `Elf::parse` over every byte string is past bounded model checking, so
+the tests cover hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its
@@ -181,8 +249,18 @@ runs past the end of the bytes given (`ProgramHeadersOutOfBounds`). It refuses a
 `p_filesz` do not fit the target (`SegmentOffsetOverflow`). It refuses a `PT_LOAD` whose `p_memsz`
 is less than its `p_filesz` (`MemorySmallerThanFile`), one whose `p_vaddr + p_memsz` overflows
 (`VirtualAddressOverflow`), and one whose page-rounded end overflows (`PageRoundedEndOverflow`).
-The refusals in the table cover well-formed ELF. They are this loader's policy, with no setting to
-turn one off.
+`Elf::parse` additionally refuses a `PT_DYNAMIC` program header (`NeedsDynamicLinking`).
+
+The position-independent parses refuse `ET_EXEC` (`NotPositionIndependent`) and a base that does
+not meet the page size or the largest `p_align` above 1 (`MisalignedBaseAddress`); a `p_align` above
+1 that is not a power of two earns `BadSegmentAlignment`.
+
+They read the dynamic section and refuse what they cannot apply safely. That covers a needed
+library, a duplicate or malformed dynamic section, an unread relocation format or table, a
+symbol-bearing or overflowing relocation, and a target or `IRELATIVE` resolver outside its
+segment. The table names each refusal.
+The refusals in the table cover well-formed ELF and a malformed dynamic section or relocation table.
+They are this loader's policy, with no setting to turn one off.
 
 | refusal | why |
 |---|---|
@@ -191,8 +269,11 @@ turn one off.
 | `EntryNotExecutable` | An entry outside the file bytes of every executable segment cannot start, or starts on zeros. |
 | `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
 | `TooManyProgramHeaders` | More than `MAXIMUM_PROGRAM_HEADERS` (64) headers. The overlap check is quadratic in their number, and 64 bounds it. |
-| `NeedsRelocation`, `NotExecutable` | Anything but a static `ET_EXEC` expects a dynamic linker or is no program. |
-| `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` or `PT_DYNAMIC` program header marks a dynamically linked program, which needs a dynamic linker to run. |
+| `NeedsRelocation`, `NotExecutable` | `Elf::parse` only for `NeedsRelocation`: an `ET_DYN` does not choose its own addresses, so the fixed-address parse refuses it; the position-independent parses accept a static one. Anything that is no program is refused by every parse. |
+| `NotPositionIndependent` | The position-independent parses place an `ET_DYN` at a base; an `ET_EXEC` already chose its addresses. |
+| `MisalignedBaseAddress`, `BadSegmentAlignment` | A base that does not meet a page or a segment's `p_align`, or a `p_align` that is not a power of two, would place a segment off its alignment. |
+| `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` program header names a dynamic linker, which needs to run first. `NeedsDynamicLinking` is the `ET_EXEC` parses' refusal of one `PT_DYNAMIC` header; the position-independent parses accept one and read it. |
+| `NeedsLibrary`, `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`, `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`, `BadRelocationTableSize`, `RelocationTableOutOfBounds`, `RelocationTableOffsetOverflow`, `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`, `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable`, `EntryVirtualAddressOverflow` | A static program needs no library, one dynamic section and whole entries. A relocation table in a format the crate does not read would hide relocations behind an empty list; a symbol-bearing or overflowing entry, a target outside a writable segment or a resolver outside an executable one would write or call the wrong thing. |
 | `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 | `SegmentNotCongruent` | `Headers::parse` only: a `PT_LOAD` whose `p_offset` and `p_vaddr` differ modulo the page size cannot be placed a page at a time. The System V ABI requires them equal. |
 
@@ -200,19 +281,23 @@ turn one off.
 
 ## What it does not check
 
-The parse reads none of these fields. For a loader that copies file bytes into fresh pages, none matters.
+Except as noted, the parse reads none. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
   uses compressed instructions. A loader for one calling convention checks it itself.
 - `e_ehsize`. The parse reads the fixed ELF64 header size.
-- `p_align` of a `PT_LOAD`. `Elf::parse` does not check that `p_offset` and `p_vaddr` are equal
-  modulo the page size either; `Headers::parse` does. A loader that maps file pages directly,
-  rather than copying them, checks that with `Headers::parse` or itself.
+- `p_align` of a `PT_LOAD` on the `ET_EXEC` parses. `Elf::parse` does not check that `p_offset` and
+  `p_vaddr` are equal modulo the page size either; `Headers::parse` does. A loader that maps file
+  pages directly checks that with `Headers::parse` or itself. The
+  position-independent parses check that a loadable `p_align` above 1 is a power of two, and that
+  the base is a multiple of the largest one.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
-  `PT_INTERP` and `PT_DYNAMIC` it reads the type alone, to refuse the file. Of `PT_NOTE` the parse
-  reads `p_offset` and `p_filesz` to check the range, and the note reader (`Elf::note`,
-  `NoteSearch` and `NoteSegment::notes`) reads the segment's contents and `p_align`.
+  `PT_INTERP` it reads the type alone, to refuse the file. Of `PT_DYNAMIC` the `ET_EXEC` parses
+  read the type alone to refuse it, and the position-independent parses read `p_offset`,
+  `p_filesz`, the dynamic entries and the two relocation tables. Of `PT_NOTE` the parse reads
+  `p_offset` and `p_filesz` to check the range, and the note reader (`Elf::note`, `NoteSearch` and
+  `NoteSegment::notes`) reads the segment's contents and `p_align`.
 - Section headers, of any kind.
 
 ## Adding it to another crate
@@ -234,37 +319,8 @@ The API reference is at <https://docs.rs/static_elf>.
 
 ## Building, testing and proving
 
-Install Rust with [rustup](https://rustup.rs) if you have none. `cargo build` needs only a Rust
-toolchain at the minimum version below. `cargo test` and `cargo run --example` also need a C linker
-to link their binaries: on Ubuntu, `sudo apt install build-essential`. `cargo test` runs the unit
-tests, which forge hostile files by hand, the documentation examples and a test that the seeds in
-`tests/fixtures/` still parse. The crate is `no_std`, so it builds for the bare-metal targets:
-
-```sh
-rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
-cargo build --lib --target aarch64-unknown-none-softfloat
-cargo build --lib --target riscv64imac-unknown-none-elf
-cargo build --lib --target x86_64-unknown-none
-```
-
-`cargo kani` runs the twelve harnesses after the install described under "What is proven". Most
-finish in seconds; in one run `note::verification::note_segments_from_a_head_never_panic` took
-4 minutes 28 seconds, and in another it took 162 seconds.
-`note::verification::a_note_segment_is_read_inside_itself` took 56 seconds and
-`verification::a_page_rounded_end_that_passes_is_exact` took 33 seconds, so the whole run takes a
-few minutes. Kani runs harnesses in parallel only with both flags, `cargo kani -j 3
---output-format=terse`, and refuses `-j` alone. A passing run ends:
-
-```text
-Complete - 12 successfully verified harnesses, 0 failures, 12 total.
-```
-
-Kani also warns `use of an unstable feature` and `Found the following unsupported constructs`
-(`caller_location` and one foreign function). Neither is a failure: the run fails only when the
-summary counts one.
-
-To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1.85"`, run
-`rustup toolchain install 1.85`, then `cargo +1.85 build` and `cargo +1.85 test`.
+The build, test, proof and minimum-Rust-version commands are in
+[docs/building.md](docs/building.md).
 
 ## BUGS
 
@@ -281,6 +337,11 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
   those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. A file
   with one `PT_LOAD` can pass at all three sizes. Only `Headers` checks that offsets and addresses
   agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all three sizes.
+- A self-contained shared object whose `e_entry` lies in an executable segment is accepted by the
+  position-independent parses, because `e_type` is `ET_DYN` for both a program and a shared object.
+  The caller must know that the file is a program.
+- A C++ program built with `g++ -static-pie` can hold an `R_X86_64_NONE` relocation entry, which
+  asks for nothing; the parse refuses it as `UnsupportedRelocation` rather than passing it over.
 - The API may still change before 1.0.
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
@@ -291,10 +352,11 @@ track upstream, so a change in NuttX does not reach this crate. `NOTICE` records
 fork came from, what changed and which files derive from it. NuttX `nuttx-13.1.1` requires a
 section header table and loads an `ET_EXEC` from its sections. It accepts `ET_REL`, `ET_DYN` and
 `ET_EXEC`, applies relocations, binds symbols to an export table, and runs its constructors. This
-crate reads no section header, holds no symbol table, applies no relocation and runs no constructor,
-and it refuses `ET_REL` and `ET_DYN`. It validates one static `ET_EXEC` for one machine and hands
-back the segments to map. A caller who wants to read or load any well-formed ELF file, or to relocate one, should use
-one of the crates below, or NuttX itself, instead.
+crate reads no section header, holds no symbol table, applies no relocation and runs no constructor.
+It refuses `ET_REL`, and it accepts a static `ET_DYN` at a base address while handing its
+relocations back without applying them. It validates one static executable for one machine and hands back the
+segments to map. A caller who wants to read or load any well-formed ELF file should use one of the
+crates below, or NuttX.
 
 That split is why this repository took the fork rather than writing the crate from nothing or
 depending on NuttX. NuttX's loader is C and section-driven: it relocates, binds symbols to an export
@@ -330,7 +392,8 @@ relocation is the caller's, in its `relocate` method. It needs no `std`.
 `elfldr` 0.1.1, first released 2026-11-28, has this crate's purpose: it checks a static executable
 and reports the segments for the caller to map. It reads 32-bit files, and big-endian ones when built
 for a big-endian machine. It places a position-independent file at a base the caller names, without
-relocating it. This crate does none of the three. Tested on 2026-12-24 (UTC) with hand-made files,
+relocating it. This crate now does that too and returns the relocations for the caller to apply; it
+still reads 64-bit files of one byte order only. Tested on 2026-12-24 (UTC) with hand-made files,
 `elfldr` accepts a segment that is writable and executable, overlapping segments, two segments that
 share a page, an entry point outside the code, and a file that names an interpreter. This crate
 refuses each.
@@ -338,9 +401,11 @@ refuses each.
 Each claim above describes the version it names. The versions and the dates read are in
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/static_elf/blob/main/docs/compared-crates.toml).
 
-This crate does less than each of them: one ELF class, one byte order, one executable type and one
-machine at a time, with no allocation, no `unsafe` and no dependency. It adds a refusal policy for
-the static case and twelve Kani proofs, and it gives a caller the segments to map and nothing else.
+This crate does less than each of them: one ELF class, one byte order, two executable types
+(`ET_EXEC` and static `ET_DYN`) and one machine at a time, with no allocation, no `unsafe` and no
+dependency. It adds a refusal policy for
+the static case and nineteen Kani proofs, and it gives a caller the segments to map, the relocations
+of a position-independent file, and nothing else.
 
 ## Minimum Rust version
 

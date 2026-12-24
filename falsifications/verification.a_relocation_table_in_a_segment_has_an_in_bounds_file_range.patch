@@ -1,0 +1,22 @@
+Falsifies `static_elf::verification.a_relocation_table_in_a_segment_has_an_in_bounds_file_range`.
+
+The defect: the end of the mapped table is not checked against the segment's file end, so a table
+that runs past its segment is reported as inside it.
+
+Expected to fail: the harness's `end <= segment_file_end` claim, on a table that runs past.
+
+Region: 1 src/relocation.rs relocation_table_file_range sha256:236805fbe3c1d12cc5102458b13afad43ed4d7ed4963b955d6ce859e09184d69
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -701,9 +701,6 @@
+     let delta = usize::try_from(table_virtual_address - segment_virtual_address).ok()?;
+     let start = segment_file_start.checked_add(delta)?;
+     let end = start.checked_add(usize::try_from(table_size).ok()?)?;
+-    if end > segment_file_end {
+-        return None;
+-    }
+     Some((start, end))
+ }
+ 
