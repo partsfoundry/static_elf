@@ -359,8 +359,8 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
 - A self-contained shared object whose `e_entry` lies in an executable segment is accepted by the
   position-independent parses, because `e_type` is `ET_DYN` for both a program and a shared object.
   The caller must know that the file is a program.
-- A static-PIE C++ program from `g++` can hold an `R_X86_64_NONE` relocation entry, which asks for
-  nothing; the parse refuses it as `UnsupportedRelocation` rather than passing it over.
+- A C++ program built with `g++ -static-pie` can hold an `R_X86_64_NONE` relocation entry, which
+  asks for nothing; the parse refuses it as `UnsupportedRelocation` rather than passing it over.
 - The API may still change before the first release.
 
 ## How it differs from other crates

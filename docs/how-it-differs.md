@@ -1,6 +1,6 @@
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
 
-This crate is a fork of the ELF loader in NuttX. It keeps the front half of that loader and writes
+This crate is a fork of the ELF (Executable and Linkable Format) loader in NuttX. It keeps the front half of that loader and writes
 it in Rust: the header check, the program-header table and the segments a loader maps. It does not
 track upstream, so a change in NuttX does not reach this crate. `NOTICE` records the revision this
 fork came from, what changed and which files derive from it. NuttX `nuttx-13.1.1` requires a
@@ -25,7 +25,7 @@ executables. It parses sections, symbols and relocations. It does not load, map 
 program; its README says it does not aim to match a platform loader. Its `read_core` feature builds
 without `std`.
 
-`goblin` 0.10.7 parses ELF32 and ELF64 in either byte order, with a zero-copy struct layer, and it
+`goblin` 0.10.7 parses 32-bit and 64-bit ELF files in either byte order, with a zero-copy struct layer, and it
 parses Mach-O, PE and Unix archives. It parses the dynamic tables and the relocation sections. It
 does not load, map or apply a relocation. It builds without `std` when the default features are
 off.
