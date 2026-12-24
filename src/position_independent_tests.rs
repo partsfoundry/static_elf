@@ -942,3 +942,16 @@ fn a_resolver_at_the_end_of_its_segment_is_refused() {
         })
     );
 }
+
+#[test]
+fn adjacent_rebased_pages_in_descending_order_are_accepted() {
+    let mut builder = Builder::new();
+    builder.e_type = ET_DYN;
+    builder.e_machine = MACHINE_X86_64;
+    builder.entry = CODE_VADDR;
+    let bytes = builder
+        .seg(READABLE | WRITABLE, CODE_VADDR + 0x1000, &[0xbb; 8], 8)
+        .seg(READABLE | EXECUTABLE, CODE_VADDR, &CODE_BYTES, 16)
+        .build();
+    parse_pie(&bytes).expect("adjacent pages share only an edge, either order");
+}
