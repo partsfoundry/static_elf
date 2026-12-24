@@ -266,7 +266,6 @@ turn one off.
 | `NotPositionIndependent` | The position-independent parses place an `ET_DYN` at a base; an `ET_EXEC` already chose its addresses. |
 | `MisalignedBaseAddress`, `BadSegmentAlignment` | A base that does not meet a page or a segment's `p_align`, or a `p_align` that is not a power of two, would place a segment off its alignment. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` program header names a dynamic linker, which needs to run first. `NeedsDynamicLinking` is the `ET_EXEC` parses' refusal of one `PT_DYNAMIC` header; the position-independent parses accept one and read it. |
-| `NeedsLibrary`, `DuplicateDynamicSegment`, `UnsupportedDynamicEntry` | A static program names no shared library. A second dynamic section or a relocation table in a format the crate does not read would hide relocations behind an empty list. |
 | `NeedsLibrary`, `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`, `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`, `BadRelocationTableSize`, `RelocationTableOutOfBounds`, `RelocationTableOffsetOverflow`, `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`, `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable`, `EntryVirtualAddressOverflow` | A static program needs no library, one dynamic section and whole entries. A relocation table in a format the crate does not read would hide relocations behind an empty list; a symbol-bearing or overflowing entry, a target outside a writable segment or a resolver outside an executable one would write or call the wrong thing. |
 | `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 | `SegmentNotCongruent` | `Headers::parse` only: a `PT_LOAD` whose `p_offset` and `p_vaddr` differ modulo the page size cannot be placed a page at a time. The System V ABI requires them equal. |
@@ -340,7 +339,7 @@ The build, test, proof and minimum-Rust-version commands are in
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
 
-This crate is a fork of the ELF (Executable and Linkable Format) loader in NuttX. It keeps the front half of that loader and writes
+This crate is a fork of the ELF loader in NuttX. It keeps the front half of that loader and writes
 it in Rust: the header check, the program-header table and the segments a loader maps. It does not
 track upstream, so a change in NuttX does not reach this crate. `NOTICE` records the revision this
 fork came from, what changed and which files derive from it. NuttX `nuttx-13.1.1` requires a
@@ -365,7 +364,7 @@ executables. It parses sections, symbols and relocations. It does not load, map 
 program; its README says it does not aim to match a platform loader. Its `read_core` feature builds
 without `std`.
 
-`goblin` 0.10.7 parses 32-bit and 64-bit ELF files in either byte order, with a zero-copy struct layer, and it
+`goblin` 0.10.7 parses ELF32 and ELF64 in either byte order, with a zero-copy struct layer, and it
 parses Mach-O, PE and Unix archives. It parses the dynamic tables and the relocation sections. It
 does not load, map or apply a relocation. It builds without `std` when the default features are
 off.

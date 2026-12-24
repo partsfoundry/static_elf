@@ -616,8 +616,7 @@ pub(crate) fn relocation_kind(machine: u16, kind: u32) -> Option<RelocationKind>
 }
 
 /// Whether the resolver's virtual address lies in the half-open range
-/// `[start, start + size_bytes)`, loopless so the proofs reach it. A `size_bytes` that overflows
-/// the sum holds nothing.
+/// `[start, start + size_bytes)`. A `size_bytes` that overflows the sum holds nothing.
 pub(crate) fn resolver_is_inside(
     resolver_virtual_address: u64,
     start: u64,

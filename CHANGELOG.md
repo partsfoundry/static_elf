@@ -23,10 +23,11 @@ sentence beside it.
   `BadRelocationTableSize`, `RelocationTableOffsetOverflow`, `RelocationTableOutOfBounds`,
   `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`,
   `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable` and
-  `EntryVirtualAddressOverflow`. The seven names this lane minted (`RelativeRelocation`,
+  `EntryVirtualAddressOverflow`. Every new public name this release adds is provisional until
+  0.2.0 ratifies its names, including the seven this lane minted (`RelativeRelocation`,
   `IndirectRelativeRelocation`, `MisalignedBaseAddress`, `BadSegmentAlignment`,
   `BadRelocationTableSize`, `RelocationTargetOutOfBounds` and
-  `RelocationResolverNotExecutable`) stay provisional until 0.2.0 ratifies its names.
+  `RelocationResolverNotExecutable`).
 - Seven Kani harnesses prove the base-alignment refusal, the rebased address, segment range, signed
   addend and table end, the table's file range, and the eight-byte relocation target test.
 - `README.md` says which parse refuses a shared object and who relocates each toolchain's output.

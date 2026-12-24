@@ -13,8 +13,9 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-`cargo kani` runs the nineteen harnesses after the install described under "What is proven". Most
-finish in seconds; in one run `note::verification::note_segments_from_a_head_never_panic` took
+`cargo kani` runs the nineteen harnesses after the install described in the README's
+[proof section](../README.md#what-is-proven). Most finish in seconds; in one run
+`note::verification::note_segments_from_a_head_never_panic` took
 4 minutes 28 seconds, and in another it took 162 seconds.
 `note::verification::a_note_segment_is_read_inside_itself` took 56 seconds and
 `verification::a_page_rounded_end_that_passes_is_exact` took 33 seconds, so the whole run takes a
