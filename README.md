@@ -156,8 +156,9 @@ prefix `note::verification::`.
 
 Each harness has a falsification record at `falsifications/<module path>.<harness>.patch`.
 Applying it from the crate root makes that harness fail, at its own assertion or at one of the
-checks Kani adds, such as arithmetic overflow, which shows the proof checks something. For one
-harness:
+checks Kani adds, such as arithmetic overflow, which shows the proof checks something. The records
+are in the repository and not in the crates.io package, so run this in a clone of
+<https://github.com/partsfoundry/static_elf>. For one harness:
 
 ```sh
 git apply falsifications/verification.check_segment_bounds_never_panics.patch

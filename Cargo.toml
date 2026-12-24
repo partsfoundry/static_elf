@@ -5,7 +5,7 @@ edition = "2024"
 # Raising the minimum is a breaking change for every user below it. The weekly `msrv` job reads
 # this value and builds and tests with it.
 rust-version = "1.85"
-description = "A validating parser for static ELF64 executables: the segments a loader maps, checked before it maps one, proven with Kani"
+description = "A validating parser for static ELF64 executables: the segments a loader maps, checked before it maps one, with Kani proofs of the bounds checks"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/static_elf"
 readme = "README.md"
