@@ -44,7 +44,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 
 /// A parsed, **fully validated** ELF64 executable.
 ///
-/// Everything is checked in [`Elf::parse`] up front: a loader that validates as it maps would map half a bad program first.
+/// [`Elf::parse`] checks everything before a loader maps a byte, so no bad program is half mapped.
 ///
 /// # Examples
 ///
@@ -289,8 +289,8 @@ struct SegmentPages {
 /// That is what lets a reader take the file a page at a time and put each page where it belongs,
 /// or map the file's pages, without holding a segment's bytes anywhere else first.
 ///
-/// Every value it hands back passed those checks, so a reader that streams the rest can trust where
-/// each segment's bytes lie. It cannot check the file's length; a reader that reaches its end early stops there.
+/// Every value it returns passed those checks, so a reader can trust where a segment's bytes lie.
+/// It cannot check that the file has the length it was told; a reader that finds it shorter stops.
 ///
 /// # Examples
 ///

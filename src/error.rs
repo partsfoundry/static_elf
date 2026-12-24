@@ -1,11 +1,11 @@
 //! **Why a file was refused**: the one error type of the crate, shared by the parse and the note
 //! lookup.
 
-/// Why [`Elf::parse`](crate::Elf::parse), [`Headers::parse`](crate::Headers::parse) or a note lookup refused a file.
+/// Why [`Elf::parse`](crate::Elf::parse), `Headers::parse` or a note lookup refused a file.
 ///
-/// One enum for the whole crate, since the parses and the note lookup refuse many of the same things.
-/// A program header's refusal carries its `index` in the table and its `offset` in the file; a
-/// note's carries its `offset` inside its segment. A header field's carries none.
+/// One enum for the whole crate, since the parses and the note lookup refuse many of the same
+/// things. A program header's refusal carries its `index` in the table and its `offset` in the
+/// file; a note's carries its `offset` inside its segment. A header field's carries none.
 ///
 /// # Examples
 ///
