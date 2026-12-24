@@ -26,6 +26,8 @@ const NHDR_SIZE_BYTES: usize = 12;
 ///
 /// Only [`NoteSegments`] makes one. Its fields are private behind accessors, so a later version can
 /// carry another header field without breaking a caller.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoteSegment {
     pub(crate) offset: u64,
@@ -39,6 +41,8 @@ pub struct NoteSegment {
 
 impl NoteSegment {
     /// `p_offset`: where the segment's bytes start in the file.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_offset")]
     #[must_use]
     pub const fn offset(&self) -> u64 {
@@ -46,6 +50,8 @@ impl NoteSegment {
     }
 
     /// `p_filesz`: how many bytes the segment has in the file.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn file_size_bytes(&self) -> u64 {
@@ -53,6 +59,8 @@ impl NoteSegment {
     }
 
     /// `p_align`, which says how the notes inside are padded.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_align")]
     #[must_use]
     pub const fn alignment(&self) -> u64 {
@@ -65,6 +73,8 @@ impl NoteSegment {
     ///
     /// [`Error::SegmentOffsetOverflow`] if the offset, the size or their sum does not fit a
     /// `usize`, and [`Error::SegmentOutOfBounds`] if any of the range lies past the end.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn range(&self, file_size_bytes: usize) -> Result<core::ops::Range<usize>, Error> {
         let (index, offset) = (self.header_index, self.header_offset);
         let overflow = Error::SegmentOffsetOverflow { index, offset };
@@ -98,6 +108,8 @@ impl NoteSegment {
 /// # Ok(bytes)
 /// # }
 /// ```
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct NoteSegments<'a> {
@@ -138,6 +150,8 @@ impl<'a> NoteSegments<'a> {
     /// [`TooManyProgramHeaders`](Error::TooManyProgramHeaders) and
     /// [`ProgramHeadersOffsetOverflow`](Error::ProgramHeadersOffsetOverflow), each as
     /// [`Elf::parse`] answers it.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn from_head(head: &'a [u8]) -> Result<Self, Error> {
         if head.len() < EHDR_SIZE_BYTES {
             return Err(Error::TooSmall);
@@ -307,6 +321,8 @@ fn find_in_segment<'a>(
 /// # Ok(found)
 /// # }
 /// ```
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Debug, Clone)]
 #[must_use = "a search finds nothing until it is fed a segment"]
 pub struct NoteSearch<'o> {
@@ -317,6 +333,8 @@ pub struct NoteSearch<'o> {
 
 impl<'o> NoteSearch<'o> {
     /// A search for the note owned by `owner` (without its NUL, `b"GNU"`) with type `kind`.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn new(owner: &'o [u8], kind: u32) -> Self {
         Self {
             owner,
@@ -334,6 +352,8 @@ impl<'o> NoteSearch<'o> {
     /// [`Error::BadNoteSegmentAlignment`] for an `alignment` other than 0, 1, 4 or 8,
     /// [`Error::NoteOutOfBounds`] for a note that runs past the end of `segment`, and
     /// [`Error::DuplicateNote`] for a second copy. Each `offset` is a place in `segment`.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn segment<'s>(
         &mut self,
         segment: &'s [u8],
@@ -382,6 +402,8 @@ impl<'a> Elf<'a> {
     /// # Ok(id)
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, Error> {
         let bytes: &'a [u8] = self.bytes;
         let mut search = NoteSearch::new(owner, kind);
@@ -426,6 +448,8 @@ fn note_at<'a>(
 /// version can carry another header word without breaking a caller. Equality compares the name as
 /// stored, so a note whose name has a trailing NUL is not equal to one whose name does not, even
 /// when `owner` returns equal bytes.
+///
+/// Name: ratified 2026-12-21 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Note<'a> {
     name: &'a [u8],
@@ -449,6 +473,8 @@ impl<'a> Note<'a> {
     ///
     /// [`Elf::note`] and [`NoteSearch`] match only a name stored with its terminating NUL, so a
     /// note listed without one is not found by the lookup.
+    ///
+    /// Name: ratified 2026-12-21 (UTC).
     #[must_use]
     pub const fn owner(&self) -> &'a [u8] {
         match self.name {
@@ -458,6 +484,8 @@ impl<'a> Note<'a> {
     }
 
     /// The note type, `n_type`.
+    ///
+    /// Name: ratified 2026-12-21 (UTC).
     #[doc(alias = "n_type")]
     #[must_use]
     pub const fn kind(&self) -> u32 {
@@ -465,6 +493,8 @@ impl<'a> Note<'a> {
     }
 
     /// The descriptor bytes, without the padding that follows them.
+    ///
+    /// Name: ratified 2026-12-21 (UTC).
     #[must_use]
     pub const fn descriptor(&self) -> &'a [u8] {
         self.descriptor
@@ -475,6 +505,8 @@ impl<'a> Note<'a> {
 ///
 /// Only [`NoteSegment::notes`] makes one. It yields a duplicate owner and type pair rather than
 /// refusing it: a listing shows every note, and only the lookup chooses one.
+///
+/// Name: ratified 2026-12-21 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct Notes<'a> {
@@ -542,6 +574,8 @@ impl NoteSegment {
     /// # Ok(count)
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-12-21 (UTC).
     pub fn notes<'s>(&self, segment: &'s [u8]) -> Result<Notes<'s>, Error> {
         let alignment = padding(self.alignment)?;
         let mut at = 0;

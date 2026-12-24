@@ -9,11 +9,12 @@ Expected to fail: the panic-free half of the claim, as an arithmetic overflow, a
 `u64::MAX`, where the saturated sum divides to a quotient whose product with the page size does
 not fit. `Segment` is `pub`, so it must hold without `parse`'s guarantees.
 
+Region: 1 src/segment.rs Segment::page_range sha256:d9650ab0347bb87a3a51a4c336180e658142101cd4885d3292faf2e57373e764
+
 diff --git a/src/segment.rs b/src/segment.rs
-index dac8d19..019b652 100644
 --- a/src/segment.rs
 +++ b/src/segment.rs
-@@ -153,7 +153,7 @@ impl<'a> Segment<'a> {
+@@ -185,7 +185,7 @@
              .virtual_address
              .saturating_add(self.memory_size_bytes)
              .div_ceil(page_bytes)

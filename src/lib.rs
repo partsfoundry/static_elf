@@ -29,6 +29,8 @@
 //! # )
 //! # }
 //! ```
+//!
+//! Name: ratified 2026-11-14 (UTC).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -79,3 +81,7 @@ pub use parse::{
 };
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
