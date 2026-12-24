@@ -997,13 +997,13 @@ fn a_repeated_dynamic_tag_counts_its_last_value() {
         (DATA_VADDR, R_X86_64_RELATIVE, 0, 1),
         (DATA_VADDR + 24, R_X86_64_RELATIVE, 0, 2),
     ]);
-    for (address, size) in [(DT_RELA, DT_RELASZ), (DT_JMPREL, DT_PLTRELSZ)] {
+    for (tag, size) in [(DT_RELA, DT_RELASZ), (DT_JMPREL, DT_PLTRELSZ)] {
         let bytes = pie(
             &table,
             &[
-                (address, 0x99_0000),
+                (tag, 0x99_0000),
                 (size, 48),
-                (address, DATA_VADDR + 24),
+                (tag, DATA_VADDR + 24),
                 (size, 24),
             ],
         );
