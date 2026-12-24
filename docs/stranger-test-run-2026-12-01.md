@@ -65,7 +65,9 @@ Omissions, each filled:
 
 5. The malformed-file paragraph did not name `MemorySmallerThanFile`, `VirtualAddressOverflow` or
    the short-`e_phentsize` case of `ProgramHeadersOutOfBounds`. It now names all three, and the
-   variant's own doc lists its three causes.
+   variant's own doc lists its three causes (since #7 a short `e_phentsize` earns
+   `ProgramHeaderEntryTooSmall`, and an offset or table end that does not fit the target earns
+   `ProgramHeadersOffsetOverflow`).
 6. The parse does not bounds-check `PT_NOTE` segments, so a parsed file can get
    `NoteError::SegmentOutOfBounds` from `Elf::note`. The README and `Elf::note` now say so (since
    #41 the parse refuses it; see item 15).

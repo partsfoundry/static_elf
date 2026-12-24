@@ -22,16 +22,19 @@ well-formed ELF file wants a general reader such as `object` or `goblin`.
 parse_static_executable -- <file>` prints what a loader would map, or the reason for refusing.
 The core of it:
 
-```rust,ignore
-use static_elf::{Elf, PageBytes};
+```rust
+use static_elf::{Elf, Error, PageBytes};
 
-let elf = Elf::parse(&bytes)?; // every check has run
-for segment in elf.segments() {
-    let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
-    // Map `pages` with the segment's permissions, copy `segment.data()` to
-    // `segment.virtual_address()` and zero the rest of `segment.memory_size_bytes()`.
+fn entry(bytes: &[u8]) -> Result<u64, Error> {
+    let elf = Elf::parse(bytes)?; // every check has run
+    for segment in elf.segments() {
+        let pages = segment.page_range(PageBytes::FOUR_KIBIBYTES);
+        // Map `pages` with the segment's permissions, copy `segment.data()` to
+        // `segment.virtual_address()` and zero the rest of `segment.memory_size_bytes()`.
+    }
+    // Start the program at `elf.entry()`.
+    Ok(elf.entry())
 }
-// Start the program at `elf.entry()`.
 ```
 
 `Elf::program_headers` yields every program header, among them the `PT_TLS` template and the
@@ -42,6 +45,20 @@ the raw fields the file wrote and may name bytes past the end of the file.
 `Elf::parse` accepts this build's own machine (`NATIVE_MACHINE`). `Elf::parse_for_machine` names
 another one, and `Elf::parse_with` also names the page size the overlap check rounds to.
 
+### Building a file to parse
+
+This builds a static `ET_EXEC` that `Elf::parse` accepts at the default 4 KiB page size:
+
+```sh
+printf 'int main(void) { return 0; }\n' > hello.c
+gcc -static -no-pie -o hello hello.c
+cargo run --example parse_static_executable -- hello
+```
+
+The parse refuses default `gcc`, `gcc -no-pie`, `gcc -static-pie` and default `rustc` output. For
+16 or 64 KiB pages, add `-Wl,-z,max-page-size=65536` to the `gcc` link; such a file passes
+`Elf::parse_with` and `Headers::parse_with` at 4, 16 and 64 KiB pages.
+
 ### Reading a file a page at a time
 
 A reader that streams a file from a disk or a network, and never holds all of it, parses its
@@ -50,13 +67,16 @@ runs that the headers can answer, and hands back each loadable segment's header.
 bytes stop short of the program header table it answers `ProgramHeadersOutOfBounds` with the length
 it needs, so the reader reads that far and asks again.
 
-```rust,ignore
-use static_elf::Headers;
+```rust
+use static_elf::{Error, Headers};
 
-let headers = Headers::parse(&first_bytes, file_size_bytes)?;
-for header in headers.loadable_headers() {
-    // File bytes `header.offset()` onward, `header.file_size_bytes()` of them, belong at
-    // `header.virtual_address()`; zero the rest of `header.memory_size_bytes()`.
+fn check_headers(first_bytes: &[u8], file_size_bytes: u64) -> Result<(), Error> {
+    let headers = Headers::parse(first_bytes, file_size_bytes)?;
+    for header in headers.loadable_headers() {
+        // File bytes `header.offset()` onward, `header.file_size_bytes()` of them, belong at
+        // `header.virtual_address()`; zero the rest of `header.memory_size_bytes()`.
+    }
+    Ok(())
 }
 ```
 
@@ -70,8 +90,14 @@ memory, and the reader can place each page as it arrives. `Headers::parse_with` 
 `None`. The lookup refuses two copies of the same note, since a reader that took the first and another
 that took the last would disagree about the file. Here is a lookup:
 
-```rust,ignore
-let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
+```rust
+use static_elf::{Elf, Error};
+
+fn build_id(bytes: &[u8]) -> Result<Option<&[u8]>, Error> {
+    let elf = Elf::parse(bytes)?;
+    let build_id = elf.note(b"GNU", 3)?; // NT_GNU_BUILD_ID
+    Ok(build_id)
+}
 ```
 
 The parse checks every `PT_NOTE` segment's `p_offset` and `p_filesz` against the file's length,
@@ -83,19 +109,25 @@ A reader that holds one segment at a time feeds each `PT_NOTE` segment, in table
 file.
 
 `NoteSegment::notes` lists the notes of one segment, in file order, through a `Notes` iterator. The
-listing refuses a bad `p_align` and a malformed note as the lookup does, and yields a duplicate
-owner and type instead of refusing it. `Note::owner` returns the name without its trailing null (NUL)
+listing refuses a bad `p_align` (`BadNoteSegmentAlignment`) and a malformed note (`NoteOutOfBounds`)
+as the lookup does, and yields a duplicate owner and type instead of refusing it; the lookup
+refuses a duplicate as `DuplicateNote`. `Note::owner` returns the name without its trailing null (NUL)
 when the file carries one, and `Elf::note` and `NoteSearch` match only a name stored with its
 terminating NUL, so a note listed without one is not found by the lookup. Here is a listing:
 
-```rust,ignore
-for segment in NoteSegments::from_head(&head)? {
-    let range = segment.range(bytes.len())?;
-    for note in segment.notes(&bytes[range])? {
-        let owner = note.owner();
-        let kind = note.kind();
-        let descriptor = note.descriptor();
+```rust
+use static_elf::{Error, NoteSegments};
+
+fn notes(head: &[u8], bytes: &[u8]) -> Result<(), Error> {
+    for segment in NoteSegments::from_head(head)? {
+        let range = segment.range(bytes.len())?;
+        for note in segment.notes(&bytes[range])? {
+            let owner = note.owner();
+            let kind = note.kind();
+            let descriptor = note.descriptor();
+        }
     }
+    Ok(())
 }
 ```
 
@@ -138,15 +170,18 @@ checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` take
 
 ## What it refuses, and why
 
-The parse refuses a malformed file: one that is too short or has the wrong magic, class, byte
-order, version (`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine. It
-also refuses a file whose program header table runs past its end or declares entries shorter than
-56 bytes (`ProgramHeadersOutOfBounds`).
-It refuses a `PT_LOAD` or `PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`), or
-whose `p_offset` and `p_filesz` do not fit the target (`SegmentOffsetOverflow`). It refuses a
-`PT_LOAD` whose `p_memsz` is less than its `p_filesz` (`MemorySmallerThanFile`) and one whose
-`p_vaddr + p_memsz` overflows (`VirtualAddressOverflow`). The refusals in the table cover well-formed ELF. They are this loader's
-policy, with no setting to turn one off.
+The parse refuses a malformed file: one that is too short (`TooSmall`), has the wrong magic
+(`BadMagic`), class (`Not64Bit`), byte order (`NotLittleEndian`), version (`BadVersion`; either
+`EI_VERSION` in `e_ident` or the 32-bit `e_version` at offset 20) or machine (`WrongMachine`). It
+also refuses `e_phentsize` shorter than 56 bytes (`ProgramHeaderEntryTooSmall`), a program header
+table whose offset or end does not fit the target (`ProgramHeadersOffsetOverflow`), or one that
+runs past the end of the bytes given (`ProgramHeadersOutOfBounds`). It refuses a `PT_LOAD` or
+`PT_NOTE` whose file bytes run past the end (`SegmentOutOfBounds`), or whose `p_offset` and
+`p_filesz` do not fit the target (`SegmentOffsetOverflow`). It refuses a `PT_LOAD` whose `p_memsz`
+is less than its `p_filesz` (`MemorySmallerThanFile`), one whose `p_vaddr + p_memsz` overflows
+(`VirtualAddressOverflow`), and one whose page-rounded end overflows (`PageRoundedEndOverflow`).
+The refusals in the table cover well-formed ELF. They are this loader's policy, with no setting to
+turn one off.
 
 | refusal | why |
 |---|---|
@@ -179,12 +214,27 @@ The parse reads none of these fields. For a loader that copies file bytes into f
   `NoteSearch` and `NoteSegment::notes`) reads the segment's contents and `p_align`.
 - Section headers, of any kind.
 
+## Adding it to another crate
+
+The crate is not on crates.io and has no docs.rs page yet. Until its first release, depend on a git
+tag of this repository:
+
+```toml
+[dependencies]
+static_elf = { git = "https://github.com/partsfoundry/static_elf", tag = "v0.1.0-pre.3" }
+```
+
+For the API documentation, run `cargo doc --no-deps --open` in this repository until a docs.rs page
+exists. After a crates.io release, a version dependency replaces the git one and the API reference
+is at `https://docs.rs/static_elf`.
+
 ## Building, testing and proving
 
-`cargo build` and `cargo test` need no setup beyond a Rust toolchain at the minimum version below.
-`cargo test` runs the unit tests, which forge hostile files by hand, the documentation examples and
-a test that the seeds in `tests/fixtures/` still parse. The crate is `no_std`, so it builds for the
-bare-metal targets:
+Install Rust with [rustup](https://rustup.rs) if you have none. `cargo build` needs only a Rust
+toolchain at the minimum version below. `cargo test` also needs a C linker to link its test
+binaries: on Ubuntu, `sudo apt install build-essential`. `cargo test` runs the unit tests, which
+forge hostile files by hand, the documentation examples and a test that the seeds in
+`tests/fixtures/` still parse. The crate is `no_std`, so it builds for the bare-metal targets:
 
 ```sh
 rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
@@ -221,12 +271,12 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
   finds the file ends early stops there.
 - The overlap check rounds segments to the page size the caller names, 4 KiB by default. At
   4 KiB pages `Elf::parse` and `Headers::parse` accepted every non-position-independent static
-  file tried (gcc, clang, lld, Rust and busybox). At 16 and 64 KiB pages both refused the
-  `x86_64` files linked for the default 4 KiB page, with one exception: at 16 KiB
-  `Elf::parse_with` accepted a file linked with `-z noseparate-code`. `Headers::parse_with`
-  refused that file as `SegmentNotCongruent`, because only `Headers` checks that offsets and
-  addresses agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all
-  three sizes.
+  file tried (gcc, clang, lld, Rust and busybox). At 16 and 64 KiB pages both refused ordinary
+  `x86_64` output linked for the default 4 KiB page. At 16 KiB the result depends on the file's
+  layout: a few small files linked with `-z noseparate-code` passed `Elf::parse_with`, and some of
+  those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. Only
+  `Headers` checks that offsets and addresses agree modulo the page size. Files linked with
+  `-z max-page-size=65536` passed at all three sizes.
 - The API may still change before the first release.
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
