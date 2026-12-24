@@ -217,8 +217,9 @@ prefix `note::verification::`.
 
 Each harness has a falsification record at `falsifications/<module path>.<harness>.patch`.
 Applying it from the crate root makes that harness fail, at its own assertion or at one of the
-checks Kani adds, such as arithmetic overflow, which shows the proof checks something. For one
-harness:
+checks Kani adds, such as arithmetic overflow, which shows the proof checks something. The records
+are in the repository and not in the crates.io package, so run this in a clone of
+<https://github.com/partsfoundry/static_elf>. For one harness:
 
 ```sh
 git apply falsifications/verification.check_segment_bounds_never_panics.patch
@@ -295,17 +296,20 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 
 ## Adding it to another crate
 
-The crate is not on crates.io and has no docs.rs page yet. Until its first release, depend on a git
-tag of this repository:
+Add the crate to a project with Cargo:
+
+```sh
+cargo add static_elf
+```
+
+or name it in `Cargo.toml`:
 
 ```toml
 [dependencies]
-static_elf = { git = "https://github.com/partsfoundry/static_elf", tag = "v0.1.0-pre.3" }
+static_elf = "0.1"
 ```
 
-For the API documentation, run `cargo doc --no-deps --open` in this repository until a docs.rs page
-exists. After a crates.io release, a version dependency replaces the git one and the API reference
-is at `https://docs.rs/static_elf`.
+The API reference is at <https://docs.rs/static_elf>.
 
 ## Building, testing and proving
 
@@ -332,7 +336,7 @@ The build, test, proof and minimum-Rust-version commands are in
   The caller must know that the file is a program.
 - A C++ program built with `g++ -static-pie` can hold an `R_X86_64_NONE` relocation entry, which
   asks for nothing; the parse refuses it as `UnsupportedRelocation` rather than passing it over.
-- The API may still change before the first release.
+- The API may still change before 1.0.
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
 

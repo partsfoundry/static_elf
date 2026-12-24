@@ -166,12 +166,12 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// Every variant of [`Error`] except the three a note lookup returns
-    /// ([`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment),
+    /// Every variant of [`Error`] except [`SegmentNotCongruent`](Error::SegmentNotCongruent), the
+    /// three a note lookup returns ([`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment),
     /// [`NoteOutOfBounds`](Error::NoteOutOfBounds) and [`DuplicateNote`](Error::DuplicateNote)) and
-    /// except the variants only the position-independent parses return, which
-    /// [`parse_position_independent`](Self::parse_position_independent) lists. In particular it
-    /// returns [`NeedsRelocation`](Error::NeedsRelocation) for an `ET_DYN` file.
+    /// those only the position-independent parses return, which
+    /// [`parse_position_independent`](Self::parse_position_independent) lists. An `ET_DYN` file
+    /// earns [`NeedsRelocation`](Error::NeedsRelocation).
     /// [`parse_for_machine`](Self::parse_for_machine) and [`parse_with`](Self::parse_with) return
     /// the same variants.
     ///
