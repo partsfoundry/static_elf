@@ -913,8 +913,8 @@ fn the_iterator_yields_each_entry_once() {
         std::format!("{relocations:?}"),
         "Relocations { entries: 2, next: 1 }"
     );
-    let second = relocations.next().expect("the second entry");
-    assert_ne!(first, second);
+    let following = relocations.next().expect("the entry after it");
+    assert_ne!(first, following);
     assert!(relocations.next().is_none());
 }
 
