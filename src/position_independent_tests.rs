@@ -849,3 +849,95 @@ fn the_relocations_iterator_debug_clone_and_lifetime() {
     assert_eq!(relocations.count(), 1);
     assert_eq!(clone.count(), 1);
 }
+
+#[test]
+fn a_loadable_segment_with_no_flags_is_unreachable() {
+    let mut builder = Builder::new();
+    builder.e_type = ET_DYN;
+    builder.e_machine = MACHINE_X86_64;
+    builder.entry = CODE_VADDR;
+    let bytes = builder
+        .seg(READABLE | EXECUTABLE, CODE_VADDR, &CODE_BYTES, 16)
+        .seg(0, DATA_VADDR, &[0xbb; 8], 8)
+        .build();
+    assert_eq!(
+        parse_pie(&bytes).err(),
+        Some(Error::SegmentUnreachable {
+            index: 1,
+            offset: program_header_offset_of(&bytes, 1),
+        })
+    );
+}
+
+#[test]
+fn overlapping_rebased_segments_are_refused() {
+    let mut builder = Builder::new();
+    builder.e_type = ET_DYN;
+    builder.e_machine = MACHINE_X86_64;
+    builder.entry = CODE_VADDR;
+    let bytes = builder
+        .seg(READABLE | EXECUTABLE, CODE_VADDR, &CODE_BYTES, 16)
+        .seg(READABLE | WRITABLE, CODE_VADDR + 0x800, &[0xbb; 8], 8)
+        .build();
+    assert_eq!(
+        parse_pie(&bytes).err(),
+        Some(Error::SegmentsOverlap {
+            index: 1,
+            offset: program_header_offset_of(&bytes, 1),
+            earlier_index: 0,
+        })
+    );
+}
+
+#[test]
+fn adjacent_rebased_pages_are_accepted() {
+    let mut builder = Builder::new();
+    builder.e_type = ET_DYN;
+    builder.e_machine = MACHINE_X86_64;
+    builder.entry = CODE_VADDR;
+    let bytes = builder
+        .seg(READABLE | EXECUTABLE, CODE_VADDR, &CODE_BYTES, 16)
+        .seg(READABLE | WRITABLE, CODE_VADDR + 0x1000, &[0xbb; 8], 8)
+        .build();
+    parse_pie(&bytes).expect("adjacent pages share only an edge");
+}
+
+#[test]
+fn the_iterator_yields_each_entry_once() {
+    let table = rela_table(&[
+        (DATA_VADDR, R_X86_64_RELATIVE, 0, 1),
+        (DATA_VADDR + 24, R_X86_64_RELATIVE, 0, 2),
+    ]);
+    let bytes = pie(&table, &[(DT_RELA, DATA_VADDR), (DT_RELASZ, 48)]);
+    let elf = parse_pie(&bytes).expect("two entries parse");
+    let mut relocations = elf.relocations();
+    let first = relocations.next().expect("the first entry");
+    let second = relocations.next().expect("the second entry");
+    assert_ne!(first, second);
+    assert!(relocations.next().is_none());
+}
+
+#[test]
+fn a_needed_library_after_another_entry_reports_its_index() {
+    let bytes = pie(&[], &[(DT_RELA, 0), (DT_RELASZ, 0), (DT_NEEDED, 0)]);
+    let dynamic_offset = segment_file_offset(&bytes, 2);
+    assert_eq!(
+        parse_pie(&bytes).err(),
+        Some(Error::NeedsLibrary {
+            index: 2,
+            offset: dynamic_offset + 32,
+        })
+    );
+}
+
+#[test]
+fn a_resolver_at_the_end_of_its_segment_is_refused() {
+    let table = rela_table(&[(DATA_VADDR, R_X86_64_IRELATIVE, 0, (CODE_VADDR + 16) as i64)]);
+    let bytes = pie(&table, &[(DT_RELA, DATA_VADDR), (DT_RELASZ, 24)]);
+    assert_eq!(
+        parse_pie(&bytes).err(),
+        Some(Error::RelocationResolverNotExecutable {
+            offset: segment_file_offset(&bytes, 1),
+        })
+    );
+}

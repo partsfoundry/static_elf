@@ -373,7 +373,15 @@ impl<'a> Elf<'a> {
             return Ok(None);
         };
         let header = load.header;
-        let offset = self.headers.phoff + i * self.headers.phentsize;
+        let offset = program_header_offset(
+            self.headers.phoff,
+            i,
+            self.headers.phentsize,
+            self.headers.table_end,
+        )
+        .ok_or(Error::ProgramHeadersOutOfBounds {
+            needed_bytes: self.headers.table_end,
+        })?;
         let virtual_address =
             rebased_virtual_address(self.headers.base_address, header.virtual_address)
                 .ok_or(Error::VirtualAddressOverflow { index: i, offset })?;
