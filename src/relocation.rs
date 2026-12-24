@@ -118,7 +118,8 @@ impl Relocation {
         }
     }
 
-    /// `base_address + r_offset`: the address the caller writes at, whichever arm this is.
+    /// `base_address + r_offset`: the address the caller writes at, whichever arm this is. The
+    /// address might not be a multiple of 8: write through it with `core::ptr::write_unaligned`.
     ///
     /// Name: provisional.
     #[doc(alias = "r_offset")]
@@ -143,7 +144,7 @@ pub struct RelativeRelocation {
 impl RelativeRelocation {
     /// `base_address + r_offset`, the address the caller writes [`value`](Self::value) to. The
     /// parse checked that the eight bytes at `r_offset` lie inside a writable loadable segment.
-    /// The address may not be a multiple of 8: write through it with
+    /// The address might not be a multiple of 8: write through it with
     /// `core::ptr::write_unaligned`.
     ///
     /// Name: provisional.
@@ -176,7 +177,7 @@ pub struct IndirectRelativeRelocation {
 impl IndirectRelativeRelocation {
     /// `base_address + r_offset`, the address the caller writes the resolver's result to. The parse
     /// checked that the eight bytes at `r_offset` lie inside a writable loadable segment. The
-    /// address may not be a multiple of 8: write through it with `core::ptr::write_unaligned`.
+    /// address might not be a multiple of 8: write through it with `core::ptr::write_unaligned`.
     ///
     /// Name: provisional.
     #[doc(alias = "r_offset")]
