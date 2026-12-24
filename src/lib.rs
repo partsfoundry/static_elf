@@ -29,6 +29,8 @@
 //! # )
 //! # }
 //! ```
+//!
+//! Name: ratified 2026-11-14 (UTC).
 
 #![no_std]
 #![forbid(unsafe_code)]
