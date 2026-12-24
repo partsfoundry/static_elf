@@ -3,9 +3,6 @@
 # section together, and its weekly run opens an issue when a compared crate releases past the
 # version read.
 
-# The comparison moves to its own page under the README's prose cap; the check reads it there.
-comparison-section-file = "docs/how-it-differs.md"
-
 # "big-endian" is a byte order the comparison names, not a crate.
 other-names = ["big-endian"]
 
