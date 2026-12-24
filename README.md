@@ -69,12 +69,15 @@ fn map_position_independent(
                     // Write `entry.value()` at `entry.virtual_address()`.
                     let _ = (entry.value(), entry.virtual_address());
                 }
-                Relocation::IndirectRelative(entry) => {
-                    // Call `entry.resolver_address()` and write the result at
-                    // `entry.virtual_address()`.
-                    let _ = (entry.resolver_address(), entry.virtual_address());
-                }
+                Relocation::IndirectRelative(_) => {}
                 _ => unimplemented!("a relocation kind this loader does not apply"),
+            }
+        }
+        for relocation in elf.relocations() {
+            if let Relocation::IndirectRelative(entry) = relocation {
+                // Call `entry.resolver_address()` and write the result at
+                // `entry.virtual_address()`.
+                let _ = (entry.resolver_address(), entry.virtual_address());
             }
         }
     }
@@ -84,7 +87,8 @@ fn map_position_independent(
 
 The entries mean one of two things: a `Relocation::Relative` says to write its `value()` at its
 `virtual_address()`, and a `Relocation::IndirectRelative` says to call its `resolver_address()` and
-write the result at its `virtual_address()`. The crate applies neither. The output of
+write the result at its `virtual_address()`. The crate applies neither. Apply every `Relative`
+entry before any resolver: file order does not promise it. The output of
 `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with
 `crt-static`) carries its own startup relocation code. Linux loads those files without applying any
 relocation, and a loader leaves their entries alone; in particular it does not call an `IRELATIVE`

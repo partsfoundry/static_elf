@@ -198,6 +198,9 @@ impl IndirectRelativeRelocation {
 /// It borrows the file alone, not the [`Elf`] that made it, so it can sit in a struct field. It
 /// yields the `DT_RELA` table's entries first, in file order, then the `DT_JMPREL` table's.
 ///
+/// Apply every `Relative` entry before calling any resolver: the file order does not promise
+/// that.
+///
 /// Name: provisional.
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
@@ -738,6 +741,9 @@ impl<'a> Elf<'a> {
     /// `x86_64-unknown-none` output leaves them to the loader. A self-contained shared object
     /// whose `e_entry` lies in an executable segment is accepted too, because `e_type` is the same
     /// for both `ET_DYN` kinds; the caller must know that the file is a program.
+    ///
+    /// Apply every `Relative` entry before calling any `IndirectRelative` resolver: the table's
+    /// file order does not promise that. When a dynamic tag repeats, its last value counts.
     ///
     /// Name: provisional.
     pub fn relocations(&self) -> Relocations<'a> {
