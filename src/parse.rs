@@ -32,6 +32,8 @@ pub(crate) const PT_INTERP: u32 = 3;
 /// keeps that work to a few thousand comparisons, and a linker script that page-aligns many
 /// segments, each with its own permissions, still fits. A file with 65535 headers exists only to
 /// make validation stall. The note reader walks the same bound.
+///
+/// Name: ratified 2026-12-09 (UTC).
 #[doc(alias = "e_phnum")]
 pub const MAXIMUM_PROGRAM_HEADERS: usize = 64;
 
@@ -42,8 +44,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 
 /// A parsed, **fully validated** ELF64 executable.
 ///
-/// Everything is checked in [`Elf::parse`], not lazily: a loader that validates as it maps has
-/// mapped half a bad program by the time it finds out.
+/// Everything is checked in [`Elf::parse`] up front: a loader that validates as it maps would map half a bad program first.
 ///
 /// # Examples
 ///
@@ -69,7 +70,6 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 ///     v[p + 32..p + 48].copy_from_slice(&[16u64.to_le_bytes(), 4096u64.to_le_bytes()].concat());
 ///     v
 /// }
-///
 /// let bytes = image(READABLE | EXECUTABLE, 0x40_0000);
 /// let elf = Elf::parse(&bytes).unwrap();
 /// assert_eq!(elf.entry(), 0x40_0000);
@@ -80,6 +80,8 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 /// // Equal here; a program loader maps at the virtual one, a boot loader places at the other.
 /// assert_eq!(seg.physical_address(), seg.virtual_address());
 /// ```
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Clone, Copy)]
 pub struct Elf<'a> {
     pub(crate) bytes: &'a [u8],
@@ -116,6 +118,8 @@ impl<'a> Elf<'a> {
     /// Every variant of [`Error`] except the three a note lookup returns:
     /// [`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment), [`NoteOutOfBounds`](Error::NoteOutOfBounds) and
     /// [`DuplicateNote`](Error::DuplicateNote).
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[cfg(any(
         target_arch = "riscv64",
         target_arch = "x86_64",
@@ -148,6 +152,8 @@ impl<'a> Elf<'a> {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn parse_for_machine(bytes: &'a [u8], machine: u16) -> Result<Self, Error> {
         Self::parse_with(bytes, machine, PageBytes::FOUR_KIBIBYTES)
     }
@@ -177,6 +183,8 @@ impl<'a> Elf<'a> {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn parse_with(bytes: &'a [u8], machine: u16, page_bytes: PageBytes) -> Result<Self, Error> {
         let headers = Headers::read(bytes, bytes.len(), machine)?;
         headers.validate(page_bytes, Congruence::Unchecked)?;
@@ -201,6 +209,8 @@ impl<'a> Elf<'a> {
     }
 
     /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn entry(&self) -> u64 {
         self.headers.entry
@@ -219,6 +229,8 @@ impl<'a> Elf<'a> {
     /// # )
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn segments(&self) -> Segments<'a> {
         Segments {
             elf: *self,
@@ -233,6 +245,8 @@ impl<'a> Elf<'a> {
     /// A `PT_LOAD` header is checked in full, and a `PT_NOTE` header's `p_offset` and `p_filesz`
     /// are checked against the file's length. A header of another type reports the raw fields the
     /// file holds, and may name bytes past the end of the file.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         self.headers.program_headers()
     }
@@ -275,9 +289,8 @@ struct SegmentPages {
 /// That is what lets a reader take the file a page at a time and put each page where it belongs,
 /// or map the file's pages, without holding a segment's bytes anywhere else first.
 ///
-/// Every value it hands back passed those checks, so a reader that then streams the rest of the
-/// file can trust where each segment's bytes lie. It cannot check that the file really has the
-/// length it was told; a reader that finds the file ends early stops there.
+/// Every value it hands back passed those checks, so a reader that streams the rest can trust where
+/// each segment's bytes lie. It cannot check the file's length; a reader that reaches its end early stops there.
 ///
 /// # Examples
 ///
@@ -285,7 +298,6 @@ struct SegmentPages {
 ///
 /// ```no_run
 /// use static_elf::{Error, Headers};
-///
 /// # fn plan(head: &[u8], file_size_bytes: u64) -> Result<(), Error> {
 /// let headers = match Headers::parse(head, file_size_bytes) {
 ///     Err(Error::ProgramHeadersOutOfBounds { needed_bytes, .. }) => {
@@ -304,6 +316,8 @@ struct SegmentPages {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// Name: ratified 2026-12-23 (UTC).
 #[derive(Clone, Copy)]
 pub struct Headers<'a> {
     /// The file's first bytes, as many as the caller gave, cut to the file's length.
@@ -344,6 +358,8 @@ impl<'a> Headers<'a> {
     ///
     /// The variants [`Elf::parse`] returns, and [`Error::SegmentNotCongruent`] for a loadable
     /// segment whose file offset and address differ modulo 4 KiB.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[cfg(any(
         target_arch = "riscv64",
         target_arch = "x86_64",
@@ -363,6 +379,8 @@ impl<'a> Headers<'a> {
     /// # Errors
     ///
     /// The variants [`parse`](Self::parse) returns.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn parse_for_machine(
         head: &'a [u8],
         file_size_bytes: u64,
@@ -378,6 +396,8 @@ impl<'a> Headers<'a> {
     /// # Errors
     ///
     /// The variants [`parse`](Self::parse) returns.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub fn parse_with(
         head: &'a [u8],
         file_size_bytes: u64,
@@ -607,6 +627,8 @@ impl<'a> Headers<'a> {
     }
 
     /// Where execution begins. Validated to be inside the file bytes of an executable segment.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn entry(&self) -> u64 {
         self.entry
@@ -614,6 +636,8 @@ impl<'a> Headers<'a> {
 
     /// The length of the file, as the parse was told it. On a target whose `usize` cannot hold
     /// that length, `usize::MAX`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[must_use]
     pub fn file_size_bytes(&self) -> usize {
         self.file_size_bytes
@@ -621,6 +645,8 @@ impl<'a> Headers<'a> {
 
     /// The headers of the loadable segments, in file order: each one's file range, address, size
     /// and permissions, checked as [`Headers::parse`] says.
+    ///
+    /// Name: ratified 2026-12-23 (UTC).
     pub fn loadable_headers(&self) -> LoadableHeaders<'a> {
         LoadableHeaders {
             headers: *self,
@@ -631,6 +657,8 @@ impl<'a> Headers<'a> {
     /// Every program header in file order, whatever its type, as
     /// [`Elf::program_headers`] gives them. A `PT_LOAD` header is checked in full, and a
     /// `PT_NOTE` header's `p_offset` and `p_filesz` are checked against the file's length.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     pub fn program_headers(&self) -> ProgramHeaders<'a> {
         ProgramHeaders {
             headers: *self,
@@ -662,6 +690,8 @@ fn page_range(header: &ProgramHeader, page_bytes: PageBytes) -> core::ops::Range
 
 /// The headers of the loadable segments of a [`Headers`]: what
 /// [`Headers::loadable_headers`] returns.
+///
+/// Name: ratified 2026-12-23 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct LoadableHeaders<'a> {
@@ -694,6 +724,8 @@ impl Iterator for LoadableHeaders<'_> {
 /// The `PT_LOAD` segments of an [`Elf`], in file order: what [`Elf::segments`] returns.
 ///
 /// It borrows the file alone, not the [`Elf`] that made it, so it can sit in a struct field.
+///
+/// Name: ratified 2026-12-09 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct Segments<'a> {
@@ -726,6 +758,8 @@ impl<'a> Iterator for Segments<'a> {
 
 /// Every program header of an [`Elf`] or a [`Headers`], in file order: what
 /// [`Elf::program_headers`] and [`Headers::program_headers`] return.
+///
+/// Name: ratified 2026-12-09 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct ProgramHeaders<'a> {
@@ -774,6 +808,8 @@ impl Iterator for ProgramHeaders<'_> {
 /// the file range of a `PT_NOTE` header, and a value here for another type is the raw field, so a
 /// header of another type may name bytes past the end of the file. Its fields are private behind
 /// accessors, so a later version can carry more.
+///
+/// Name: ratified 2026-12-09 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[doc(alias = "Elf64_Phdr")]
 pub struct ProgramHeader {
@@ -790,24 +826,34 @@ pub struct ProgramHeader {
 impl ProgramHeader {
     /// `p_type` of a loadable segment, the headers [`Elf::segments`] yields. The value and the
     /// name `PT_LOAD` are OpenBSD's `sys/exec_elf.h`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "PT_LOAD")]
     pub const LOAD: u32 = PT_LOAD;
     /// `p_type` of the notes. [`NoteSegments`] lists these. The value and the name `PT_NOTE` are
     /// OpenBSD's `sys/exec_elf.h`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "PT_NOTE")]
     pub const NOTE: u32 = crate::note::PT_NOTE;
     /// `p_type` of the thread-local storage template. The value and the name `PT_TLS` are
     /// OpenBSD's `sys/exec_elf.h`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "PT_TLS")]
     pub const THREAD_LOCAL_STORAGE: u32 = 7;
     /// `p_type` of the stack's permissions: its [`flags`](Self::flags) say whether the stack may
     /// execute. The value and the name `PT_GNU_STACK` are FreeBSD's `sys/elf_common.h`; OpenBSD's
     /// `sys/exec_elf.h` has no such header.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "PT_GNU_STACK")]
     pub const GNU_STACK: u32 = 0x6474_e551;
 
     /// `p_type`: what the header describes. Compare it with [`LOAD`](Self::LOAD),
     /// [`NOTE`](Self::NOTE), [`THREAD_LOCAL_STORAGE`](Self::THREAD_LOCAL_STORAGE) and [`GNU_STACK`](Self::GNU_STACK).
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_type")]
     #[must_use]
     pub const fn kind(&self) -> u32 {
@@ -815,6 +861,8 @@ impl ProgramHeader {
     }
 
     /// `p_flags`, as [`Segment::flags`] reads it.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_flags")]
     #[must_use]
     pub const fn flags(&self) -> u32 {
@@ -822,6 +870,8 @@ impl ProgramHeader {
     }
 
     /// `p_offset`: where the bytes the header describes start in the file.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_offset")]
     #[must_use]
     pub const fn offset(&self) -> u64 {
@@ -829,6 +879,8 @@ impl ProgramHeader {
     }
 
     /// `p_vaddr`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_vaddr")]
     #[must_use]
     pub const fn virtual_address(&self) -> u64 {
@@ -836,6 +888,8 @@ impl ProgramHeader {
     }
 
     /// `p_paddr`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_paddr")]
     #[must_use]
     pub const fn physical_address(&self) -> u64 {
@@ -843,6 +897,8 @@ impl ProgramHeader {
     }
 
     /// `p_filesz`: how many bytes the header describes in the file.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn file_size_bytes(&self) -> u64 {
@@ -850,6 +906,8 @@ impl ProgramHeader {
     }
 
     /// `p_memsz`: how many bytes it occupies in memory.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_memsz")]
     #[must_use]
     pub const fn memory_size_bytes(&self) -> u64 {
@@ -857,6 +915,8 @@ impl ProgramHeader {
     }
 
     /// `p_align`.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_align")]
     #[must_use]
     pub const fn alignment(&self) -> u64 {
