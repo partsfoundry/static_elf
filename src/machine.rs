@@ -4,14 +4,20 @@
 
 /// `e_machine` for 64-bit Arm. Pass it to [`Elf::parse_for_machine`](crate::Elf::parse_for_machine)
 /// to validate an aarch64 program on any host.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "EM_AARCH64")]
 pub const MACHINE_AARCH64: u16 = 183;
 
 /// `e_machine` for RISC-V, which ELF64 uses for the 64-bit RISC-V variant.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "EM_RISCV")]
 pub const MACHINE_RISCV64: u16 = 243;
 
 /// `e_machine` for `x86_64`.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "EM_X86_64")]
 pub const MACHINE_X86_64: u16 = 62;
 
@@ -42,6 +48,8 @@ pub(crate) const EXPECTED_MACHINE: u16 = MACHINE_AARCH64;
 /// forgery reaches the property under test on every host. A caller that validates a program for
 /// another machine names it with one of the `MACHINE_` constants and
 /// [`Elf::parse_for_machine`](crate::Elf::parse_for_machine) instead.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[cfg(any(
     target_arch = "riscv64",
     target_arch = "x86_64",

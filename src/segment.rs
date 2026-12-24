@@ -5,14 +5,20 @@
 pub(crate) const PT_LOAD: u32 = 1;
 
 /// `PF_X` in `p_flags`: the segment holds code.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "PF_X")]
 pub const EXECUTABLE: u32 = 1;
 
 /// `PF_W` in `p_flags`: the segment may be written.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "PF_W")]
 pub const WRITABLE: u32 = 2;
 
 /// `PF_R` in `p_flags`: the segment may be read.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[doc(alias = "PF_R")]
 pub const READABLE: u32 = 4;
 
@@ -20,6 +26,8 @@ pub const READABLE: u32 = 4;
 ///
 /// Only a parse makes one, so every value it holds passed every check. Its fields are private
 /// behind accessors, so a later version can carry another header field without breaking a caller.
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Segment<'a> {
     pub(crate) virtual_address: u64,
@@ -49,6 +57,8 @@ impl core::fmt::Debug for Segment<'_> {
 impl<'a> Segment<'a> {
     /// `p_vaddr`: the virtual address the program wants this at. Its choice, and the loader
     /// honors it or refuses.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_vaddr")]
     #[must_use]
     pub const fn virtual_address(&self) -> u64 {
@@ -63,6 +73,8 @@ impl<'a> Segment<'a> {
     /// for a user program, which is the trap: a loader that reads the wrong one works until it
     /// meets a kernel image, whose segments are linked high and loaded low with no fixed offset
     /// between the two. Nothing in the parse checks it.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_paddr")]
     #[must_use]
     pub const fn physical_address(&self) -> u64 {
@@ -71,6 +83,8 @@ impl<'a> Segment<'a> {
 
     /// `p_filesz`: how many bytes of the file the segment holds, the length of
     /// [`data`](Self::data). Never more than [`memory_size_bytes`](Self::memory_size_bytes).
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn file_size_bytes(&self) -> u64 {
@@ -79,6 +93,8 @@ impl<'a> Segment<'a> {
 
     /// `p_memsz`: how many bytes of **memory** it occupies. May exceed
     /// [`file_size_bytes`](Self::file_size_bytes).
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_memsz")]
     #[must_use]
     pub const fn memory_size_bytes(&self) -> u64 {
@@ -86,6 +102,8 @@ impl<'a> Segment<'a> {
     }
 
     /// `p_flags`: [`READABLE`], [`WRITABLE`] and [`EXECUTABLE`], and any other bits the file set.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_flags")]
     #[must_use]
     pub const fn flags(&self) -> u32 {
@@ -98,6 +116,8 @@ impl<'a> Segment<'a> {
     /// A loader that maps file pages rather than copying them needs the offset and
     /// [`virtual_address`](Self::virtual_address) equal modulo the page size. [`Elf::parse`](crate::Elf::parse) does
     /// not check that; [`Headers::parse`](crate::Headers::parse) does.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_offset")]
     #[must_use]
     pub const fn offset(&self) -> u64 {
@@ -106,6 +126,8 @@ impl<'a> Segment<'a> {
 
     /// `p_align`: the alignment the file asks for, in bytes. 0 and 1 ask for none. Nothing in the
     /// parse checks it.
+    ///
+    /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_align")]
     #[must_use]
     pub const fn alignment(&self) -> u64 {
@@ -114,6 +136,8 @@ impl<'a> Segment<'a> {
 
     /// The bytes from the file. Their count is `p_filesz`, which can be less than
     /// [`memory_size_bytes`](Self::memory_size_bytes); the loader must zero the tail, which is `.bss`.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_filesz")]
     #[must_use]
     pub const fn data(&self) -> &'a [u8] {
@@ -121,16 +145,22 @@ impl<'a> Segment<'a> {
     }
 
     /// Whether [`READABLE`] is set in [`flags`](Self::flags).
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn is_readable(&self) -> bool {
         self.flags & READABLE != 0
     }
     /// Whether [`WRITABLE`] is set in [`flags`](Self::flags).
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn is_writable(&self) -> bool {
         self.flags & WRITABLE != 0
     }
     /// Whether [`EXECUTABLE`] is set in [`flags`](Self::flags).
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn is_executable(&self) -> bool {
         self.flags & EXECUTABLE != 0
@@ -143,6 +173,8 @@ impl<'a> Segment<'a> {
     /// The parse refused a segment whose end, rounded up to the page size it was given, overflows,
     /// so on that page size the end is exact. On a larger page size an end past `u64::MAX`
     /// saturates there, so the range is never inverted.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub fn page_range(&self, page_bytes: PageBytes) -> core::ops::Range<u64> {
         let page_bytes = page_bytes.get();
@@ -171,14 +203,20 @@ impl<'a> Segment<'a> {
 /// assert_eq!(PageBytes::new(0), None);
 /// assert_eq!(PageBytes::new(3000), None);
 /// ```
+///
+/// Name: ratified 2026-11-21 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PageBytes(u64);
 
 impl PageBytes {
     /// A 4 KiB page, the smallest page each of `aarch64`, `riscv64` and `x86_64` maps.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     pub const FOUR_KIBIBYTES: PageBytes = PageBytes(4096);
 
     /// `bytes` as a page size, or `None` when it is zero or not a power of two.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub const fn new(bytes: u64) -> Option<Self> {
         if bytes.is_power_of_two() {
@@ -189,6 +227,8 @@ impl PageBytes {
     }
 
     /// The page size in bytes.
+    ///
+    /// Name: ratified 2026-11-21 (UTC).
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
