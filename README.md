@@ -263,7 +263,7 @@ They are this loader's policy, with no setting to turn one off.
 | `EntryNotExecutable` | An entry outside the file bytes of every executable segment cannot start, or starts on zeros. |
 | `SegmentUnreachable` | A `PT_LOAD` that is neither readable nor executable, such as one with no permission flags, is memory nothing can use. |
 | `TooManyProgramHeaders` | More than `MAXIMUM_PROGRAM_HEADERS` (64) headers. The overlap check is quadratic in their number, and 64 bounds it. |
-| `NeedsRelocation`, `NotExecutable` | `Elf::parse` only for `NeedsRelocation`: an `ET_DYN` handed to the fixed-address parse expects a dynamic linker to place it. Anything that is no program is refused by every parse. |
+| `NeedsRelocation`, `NotExecutable` | `Elf::parse` only for `NeedsRelocation`: an `ET_DYN` does not choose its own addresses, so the fixed-address parse refuses it; the position-independent parses accept a static one. Anything that is no program is refused by every parse. |
 | `NotPositionIndependent` | The position-independent parses place an `ET_DYN` at a base; an `ET_EXEC` already chose its addresses. |
 | `MisalignedBaseAddress`, `BadSegmentAlignment` | A base that does not meet a page or a segment's `p_align`, or a `p_align` that is not a power of two, would place a segment off its alignment. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` program header names a dynamic linker, which needs to run first. `NeedsDynamicLinking` is the `ET_EXEC` parses' refusal of one `PT_DYNAMIC` header; the position-independent parses accept one and read it. |

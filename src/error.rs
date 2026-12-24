@@ -77,8 +77,8 @@ pub enum Error {
         machine: u16,
     },
     /// A position-independent executable (PIE) or shared object handed to
-    /// [`Elf::parse`](crate::Elf::parse), which expects a dynamic linker to relocate it. The
-    /// position-independent parses accept a static one.
+    /// [`Elf::parse`](crate::Elf::parse). It does not choose its own addresses, so the fixed-address
+    /// parse refuses it; the position-independent parses accept a static one.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     NeedsRelocation,
