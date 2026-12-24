@@ -1,5 +1,7 @@
 # static_elf
 
+[![crates.io](https://img.shields.io/crates/v/static_elf.svg)](https://crates.io/crates/static_elf)
+[![docs.rs](https://img.shields.io/docsrs/static_elf)](https://docs.rs/static_elf)
 [![check](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/static_elf/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/static_elf#license)
