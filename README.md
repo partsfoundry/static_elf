@@ -115,9 +115,10 @@ the specific hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its
-own pinned nightly toolchain, so it needs network access and does not touch your `rustup` toolchains. CI uses
-version 0.68.0, and another version may verify differently. `cargo kani` runs them all. To run one,
-give its module path: the name needs the `verification::` prefix, as in `cargo kani --harness
+own pinned nightly toolchain, so it needs network access and adds that toolchain beside the ones
+`rustup` already holds. CI uses version 0.68.0, and another version may verify differently.
+`cargo kani` runs them all. To run one, give its module path: the name needs the
+`verification::` prefix, as in `cargo kani --harness
 verification::check_segment_bounds_never_panics --exact`. The note harnesses carry the longer
 prefix `note::verification::`.
 
@@ -192,10 +193,13 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-`cargo kani` runs the twelve harnesses after the install described under "What is proven". Eleven
-finish in seconds; `note::verification::note_segments_from_a_head_never_panic` took 4 minutes
-28 seconds in one run, so the whole run takes a few minutes. Kani runs harnesses in parallel only with
-both flags, `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
+`cargo kani` runs the twelve harnesses after the install described under "What is proven". Most
+finish in seconds; in one run `note::verification::note_segments_from_a_head_never_panic` took
+4 minutes 28 seconds, and in another it took 162 seconds.
+`note::verification::a_note_segment_is_read_inside_itself` took 56 seconds and
+`verification::a_page_rounded_end_that_passes_is_exact` took 33 seconds, so the whole run takes a
+few minutes. Kani runs harnesses in parallel only with both flags, `cargo kani -j 3
+--output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
 Complete - 12 successfully verified harnesses, 0 failures, 12 total.
@@ -215,9 +219,17 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
 - The machine list is three machines: `aarch64`, `riscv64` and `x86_64`.
 - `Headers::parse` cannot know that the file really has the length it was told. A reader that
   finds the file ends early stops there.
+- The overlap check rounds segments to the page size the caller names, 4 KiB by default. At
+  4 KiB pages `Elf::parse` and `Headers::parse` accepted every non-position-independent static
+  file tried (gcc, clang, lld, Rust and busybox). At 16 and 64 KiB pages both refused the
+  `x86_64` files linked for the default 4 KiB page, with one exception: at 16 KiB
+  `Elf::parse_with` accepted a file linked with `-z noseparate-code`. `Headers::parse_with`
+  refused that file as `SegmentNotCongruent`, because only `Headers` checks that offsets and
+  addresses agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all
+  three sizes.
 - The API may still change before the first release.
 
-## How it differs from NuttX, object, goblin, elf, xmas-elf and elfloader
+## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
 
 This crate is a fork of the ELF loader in NuttX. It keeps the front half of that loader and writes
 it in Rust: the header check, the program-header table and the segments a loader maps. It does not
@@ -257,9 +269,17 @@ relocation section but applies no relocation. It does not load or map a program.
 the header, the program headers, the sections, the symbols, the dynamic entries, the hash tables
 and the `SHT_REL` and `SHT_RELA` entries. It does not load, map or apply a relocation.
 
-`elfloader` 0.16.0 is the closest to this crate's job. It loads `PT_LOAD` regions and passes every
+`elfloader` 0.16.0 is also close to this crate's job. It loads `PT_LOAD` regions and passes every
 relocation entry to a caller-supplied `ElfLoader`, which allocates, loads and relocates. The actual
 relocation is the caller's, in its `relocate` method. It needs no `std`.
+
+`elfldr` 0.1.1, first released 2026-11-28, has this crate's purpose: it checks a static executable
+and reports the segments for the caller to map. It reads 32-bit files, and big-endian ones when built
+for a big-endian machine. It places a position-independent file at a base the caller names, without
+relocating it. This crate does none of the three. Tested on 2026-12-24 (UTC) with hand-made files,
+`elfldr` accepts a segment that is writable and executable, overlapping segments, two segments that
+share a page, an entry point outside the code, and a file that names an interpreter. This crate
+refuses each.
 
 Each claim above describes the version it names. The versions and the dates read are in
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/static_elf/blob/main/docs/compared-crates.toml).

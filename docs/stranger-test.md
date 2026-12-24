@@ -16,18 +16,25 @@ What a run is:
    Each one it lacks is a finding.
 3. Note every place the README lied, omitted, or assumed. Those are findings against the README,
    not against the stranger.
-4. Record the date on the line below.
+4. The maintainer who runs the check records the date on the line below and commits the report as
+   `docs/stranger-test-run-<date>.md`.
 
-Last run: 2026-12-01
+Last run: 2026-12-24
 
-Result of that run, the first, on version 0.1.0 at `5eb09ec` before any tag: the stranger reached a
-passing build, the three bare-metal builds, 55 unit tests, the fixture test and 3 documentation
-tests, all 9 Kani proofs in about three minutes at `-j 3`, one falsification patch failing its
-harness, the minimum Rust version, and a program of its own run over 30 real and altered Executable and Linkable Format (ELF) files,
-without opening a source file. It found four false statements: the README said the parse refuses a
-file that names an interpreter, and at that commit it did not; `BadVersion` named `e_version` and checks
-`EI_VERSION`; the policy table left out `SegmentUnreachable`; and the README had each falsification
-record fail at its own assertion, and the one tried fails at an overflow check. The same pull
-request corrects all four and fills the gaps it found.
-[The run appendix](stranger-test-run-2026-12-01.md) answers the questions about behavior, each with
-its citation. The test passes. That appendix is the full record.
+Result of that run, on version 0.1.0-pre.3 at `69dbcc6`: the stranger reached a passing build.
+It built the three bare-metal targets, passed 97 unit tests, the two fixture tests and 12
+documentation tests, verified all 12 Kani harnesses in 282 seconds (225 seconds at `-j 3`), and
+applied all 12 falsification records so each failed its harness. It checked the minimum Rust
+version and the example program, and built a consumer crate from a git dependency. The stranger
+installed a C linker that `README.md` did not name. It found 13 findings. Findings 1, 2, 4, 5, 11
+and 12 are [#54](https://github.com/partsfoundry/static_elf/issues/54),
+[#55](https://github.com/partsfoundry/static_elf/issues/55),
+[#56](https://github.com/partsfoundry/static_elf/issues/56),
+[#57](https://github.com/partsfoundry/static_elf/issues/57),
+[#58](https://github.com/partsfoundry/static_elf/issues/58) and
+[#59](https://github.com/partsfoundry/static_elf/issues/59). Finding 9 is also in
+[#54](https://github.com/partsfoundry/static_elf/issues/54). Pull request
+[#53](https://github.com/partsfoundry/static_elf/pull/53) corrects findings 3, 6, 7, 8 and 13.
+Finding 10 is on the cleanup issue [#48](https://github.com/partsfoundry/static_elf/issues/48).
+The test passes. The full record is [the run appendix](stranger-test-run-2026-12-24.md).
+The earlier run is [the 2026-12-01 appendix](stranger-test-run-2026-12-01.md).
