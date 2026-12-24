@@ -1,0 +1,23 @@
+Falsifies `static_elf::verification.a_relocation_target_is_eight_bytes_inside_its_segment`.
+
+The defect: the target test asks for fewer than eight bytes, so a relocation whose last bytes cross
+the segment's end passes.
+
+Expected to fail: the harness's equality, on an offset exactly eight bytes short of the end.
+
+Region: 1 src/relocation.rs relocation_target_is_inside sha256:32c0f8d0b92cadc03e7ff622f77ab73c9425004b9784b050142887251cacdf90
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -716,8 +716,8 @@
+     memory_size_bytes: u64,
+ ) -> bool {
+     r_offset >= segment_virtual_address
+-        && u128::from(r_offset) + 8
+-            <= u128::from(segment_virtual_address) + u128::from(memory_size_bytes)
++        && u128::from(r_offset) + 8
++            < u128::from(segment_virtual_address) + u128::from(memory_size_bytes)
+ }
+ 
+ impl<'a> Elf<'a> {

@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification.rebased_virtual_address_is_the_checked_sum`.
+
+The defect: the sum saturates instead of refusing an overflow, so a base near `u64::MAX` gets an
+address the caller can map.
+
+Expected to fail: the `Some` arm, on a base and offset whose sum overflows.
+
+Region: 1 src/relocation.rs rebased_virtual_address sha256:998370f3d8c16d23d25883f3f9c83abfa2da33ecb3d1a6dbe695c1a85e5a17e3
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -631,7 +631,7 @@
+ 
+ /// `base_address + offset`, or `None` when that overflows. Loopless so the proofs reach it.
+ pub(crate) fn rebased_virtual_address(base_address: u64, offset: u64) -> Option<u64> {
+-    base_address.checked_add(offset)
++    Some(base_address.saturating_add(offset))
+ }
+ 
+ /// `rebased_virtual_address` for a segment's address, then that plus its memory size: the rebased

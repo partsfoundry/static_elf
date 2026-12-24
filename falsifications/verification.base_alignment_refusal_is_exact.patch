@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification.base_alignment_refusal_is_exact`.
+
+The defect: the page check is inverted, so a base that is a page multiple is reported as
+misaligned and the alignment the caller then checks is not the one the base missed.
+
+Expected to fail: the `None` arm, on a base that is a multiple of the page size.
+
+Region: 1 src/relocation.rs base_alignment_refusal sha256:608e55179ba2cb23173e154d9099c5423157e0893ca490a1b13cec7efd241729
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -663,7 +663,7 @@
+     page_bytes: PageBytes,
+     load_alignment: u64,
+ ) -> Option<u64> {
+-    if base_address % page_bytes.get() != 0 {
++    if base_address % page_bytes.get() == 0 {
+         Some(page_bytes.get())
+     } else if load_alignment > 1 && base_address % load_alignment != 0 {
+         Some(load_alignment)

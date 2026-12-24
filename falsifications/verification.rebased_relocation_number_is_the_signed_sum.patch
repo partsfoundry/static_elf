@@ -1,0 +1,21 @@
+Falsifies `static_elf::verification.rebased_relocation_number_is_the_signed_sum`.
+
+The defect: a negative addend is added instead of subtracted, so a `RELATIVE` value moves the wrong
+way.
+
+Expected to fail: the harness's signed-sum equality, on any negative addend.
+
+Region: 1 src/relocation.rs rebased_relocation_number sha256:3c23573ba4cbcb1e81ed822464cdf9656a7fb46a271e22200372633a043e86e1
+
+diff --git a/src/relocation.rs b/src/relocation.rs
+--- a/src/relocation.rs
++++ b/src/relocation.rs
+@@ -652,7 +652,7 @@
+     if addend >= 0 {
+         base_address.checked_add(addend as u64)
+     } else {
+-        base_address.checked_sub(addend.unsigned_abs())
++        base_address.checked_add(addend.unsigned_abs())
+     }
+ }
+ 
