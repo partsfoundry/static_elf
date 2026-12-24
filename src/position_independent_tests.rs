@@ -990,3 +990,25 @@ fn adjacent_rebased_pages_in_descending_order_are_accepted() {
         .build();
     parse_pie(&bytes).expect("adjacent pages share only an edge, either order");
 }
+
+#[test]
+fn a_repeated_dynamic_tag_counts_its_last_value() {
+    let table = rela_table(&[
+        (DATA_VADDR, R_X86_64_RELATIVE, 0, 1),
+        (DATA_VADDR + 24, R_X86_64_RELATIVE, 0, 2),
+    ]);
+    for (address, size) in [(DT_RELA, DT_RELASZ), (DT_JMPREL, DT_PLTRELSZ)] {
+        let bytes = pie(
+            &table,
+            &[
+                (address, 0x99_0000),
+                (size, 48),
+                (address, DATA_VADDR + 24),
+                (size, 24),
+            ],
+        );
+        let elf = parse_pie(&bytes).expect("the last address and size name one entry");
+        let targets: Vec<u64> = elf.relocations().map(|r| r.virtual_address()).collect();
+        assert_eq!(targets, [BASE + DATA_VADDR + 24]);
+    }
+}
