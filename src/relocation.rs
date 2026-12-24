@@ -743,7 +743,8 @@ impl<'a> Elf<'a> {
     /// for both `ET_DYN` kinds; the caller must know that the file is a program.
     ///
     /// Apply every `Relative` entry before calling any `IndirectRelative` resolver: the table's
-    /// file order does not promise that. When a dynamic tag repeats, its last value counts.
+    /// file order does not promise that. When a table's address or size tag repeats, its last
+    /// value counts; every `DT_RELAENT` and `DT_PLTREL` must hold the supported value.
     ///
     /// Name: provisional.
     pub fn relocations(&self) -> Relocations<'a> {
