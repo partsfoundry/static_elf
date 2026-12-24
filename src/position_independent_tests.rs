@@ -707,6 +707,41 @@ fn the_base_must_be_page_aligned() {
 }
 
 #[test]
+fn a_base_misaligned_for_a_sixteen_kibibyte_page_is_refused() {
+    let bytes = one_relative();
+    let sixteen_kibibytes = PageBytes::new(16_384).unwrap();
+    assert_eq!(
+        Elf::parse_position_independent_with(&bytes, MACHINE_X86_64, sixteen_kibibytes, 0x1000)
+            .err(),
+        Some(Error::MisalignedBaseAddress {
+            base_address: 0x1000,
+            alignment: 16_384,
+        })
+    );
+}
+
+#[test]
+fn segments_in_one_sixteen_kibibyte_page_are_refused() {
+    let mut builder = Builder::new();
+    builder.e_type = ET_DYN;
+    builder.e_machine = MACHINE_X86_64;
+    builder.entry = CODE_VADDR;
+    let bytes = builder
+        .seg(READABLE | EXECUTABLE, CODE_VADDR, &CODE_BYTES, 16)
+        .seg(READABLE | WRITABLE, CODE_VADDR + 0x1000, &[0xbb; 8], 8)
+        .build();
+    let sixteen_kibibytes = PageBytes::new(16_384).unwrap();
+    assert_eq!(
+        Elf::parse_position_independent_with(&bytes, MACHINE_X86_64, sixteen_kibibytes, BASE).err(),
+        Some(Error::SegmentsOverlap {
+            index: 1,
+            offset: program_header_offset_of(&bytes, 1),
+            earlier_index: 0,
+        })
+    );
+}
+
+#[test]
 fn the_base_must_meet_a_loadable_segments_alignment() {
     let mut builder = Builder::new();
     builder.e_type = ET_DYN;

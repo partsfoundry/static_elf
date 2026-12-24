@@ -3,7 +3,8 @@ Falsifies `static_elf::verification.base_alignment_refusal_is_exact`.
 The defect: the page check is inverted, so a base that is a page multiple is reported as
 misaligned and the alignment the caller then checks is not the one the base missed.
 
-Expected to fail: the `None` arm, on a base that is a multiple of the page size.
+Expected to fail: the `None` arm, on a base that is not a multiple of the page size, or the `Some`
+arm, on one that is.
 
 Region: 1 src/relocation.rs base_alignment_refusal sha256:608e55179ba2cb23173e154d9099c5423157e0893ca490a1b13cec7efd241729
 

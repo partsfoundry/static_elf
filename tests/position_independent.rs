@@ -213,7 +213,7 @@ fn the_gcc_static_pie_fixture_has_an_irelative_entry() {
 }
 
 #[test]
-fn a_base_of_four_kibibytes_is_refused_for_these_files() {
+fn a_base_of_two_kibibytes_is_refused_for_these_files() {
     // The files' `p_align` is 0x1000, so a 2 KiB base is refused for the page alone.
     assert!(matches!(
         Elf::parse_position_independent_for_machine(RUST_NONE, MACHINE_X86_64, 0x800),

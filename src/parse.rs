@@ -13,10 +13,11 @@ pub(crate) const ELFDATA2LSB: u8 = 1;
 
 pub(crate) const EV_CURRENT: u8 = 1;
 
-/// `e_type`. We accept only this one: a **static executable**, loaded where it says.
+/// `e_type`: a **static executable**, loaded where it says. Only the fixed-address parses accept it.
 pub(crate) const ET_EXEC: u16 = 2;
 
-/// `e_type` for a PIE / shared object. Needs relocation, which we do not do.
+/// `e_type` for a position-independent executable or a shared object. The position-independent
+/// parses accept it; the fixed-address parses refuse it as `NeedsRelocation`.
 pub(crate) const ET_DYN: u16 = 3;
 
 /// `p_type` of the dynamic linking information, which only a dynamic linker acts on.
@@ -44,7 +45,7 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 
 /// A parsed, **fully validated** ELF64 executable.
 ///
-/// [`Elf::parse`] checks everything before a loader maps a byte, so no bad program is half mapped.
+/// Every parse checks everything before a loader maps a byte, so no bad program is half mapped.
 ///
 /// # Examples
 ///
@@ -252,9 +253,11 @@ impl<'a> Elf<'a> {
         })
     }
 
-    /// Accept a **static position-independent executable** (`ET_DYN`) placed at `base_address`:
-    /// every address is reported with the base added, and [`relocations`](Self::relocations)
-    /// yields the entries to apply.
+    /// Accept a **static position-independent executable** (`ET_DYN`) placed at `base_address`.
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
+    /// [`relocations`](Self::relocations) yields the entries to apply.
     ///
     /// It refuses `ET_EXEC` with [`Error::NotPositionIndependent`], every other `e_type` with
     /// [`Error::NotExecutable`], and a `PT_INTERP` header with [`Error::NeedsInterpreter`]. It
@@ -307,6 +310,10 @@ impl<'a> Elf<'a> {
     /// [`parse_position_independent`](Self::parse_position_independent), for a file built for
     /// `machine` rather than for this build's own.
     ///
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
+    ///
     /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
     /// too, because `e_type` is `ET_DYN` for both kinds; the caller must know that the file is a
     /// program. The output of `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and
@@ -336,6 +343,10 @@ impl<'a> Elf<'a> {
     /// [`parse_position_independent_for_machine`](Self::parse_position_independent_for_machine) on
     /// pages of `page_bytes` rather than of 4 KiB: the overlap check rounds to them, and the base
     /// must be a multiple of them.
+    ///
+    /// The entry point and each segment's [`virtual_address`](Segment::virtual_address) include
+    /// the base; [`physical_address`](Segment::physical_address) and
+    /// [`program_headers`](Self::program_headers) keep the raw fields.
     ///
     /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
     /// too; the caller must know that the file is a program. The output of `gcc -static-pie` and

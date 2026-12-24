@@ -1,7 +1,7 @@
 Falsifies `static_elf::verification.a_relocation_target_is_eight_bytes_inside_its_segment`.
 
-The defect: the target test asks for fewer than eight bytes, so a relocation whose last bytes cross
-the segment's end passes.
+The defect: the comparison is strict, so a relocation whose eight bytes end exactly at the
+segment's end is refused.
 
 Expected to fail: the harness's equality, on an offset exactly eight bytes short of the end.
 

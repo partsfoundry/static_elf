@@ -74,7 +74,7 @@ fn map_position_independent(
                     // `entry.virtual_address()`.
                     let _ = (entry.resolver_address(), entry.virtual_address());
                 }
-                _ => {}
+                _ => unimplemented!("a relocation kind this loader does not apply"),
             }
         }
     }
