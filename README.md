@@ -216,17 +216,20 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 
 ## Adding it to another crate
 
-The crate is not on crates.io and has no docs.rs page yet. Until its first release, depend on a git
-tag of this repository:
+Add the crate to a project with Cargo:
+
+```sh
+cargo add static_elf
+```
+
+or name it in `Cargo.toml`:
 
 ```toml
 [dependencies]
-static_elf = { git = "https://github.com/partsfoundry/static_elf", tag = "v0.1.0-pre.3" }
+static_elf = "0.1"
 ```
 
-For the API documentation, run `cargo doc --no-deps --open` in this repository until a docs.rs page
-exists. After a crates.io release, a version dependency replaces the git one and the API reference
-is at `https://docs.rs/static_elf`.
+The API reference is at <https://docs.rs/static_elf>.
 
 ## Building, testing and proving
 
@@ -277,7 +280,7 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
   those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. A file
   with one `PT_LOAD` can pass at all three sizes. Only `Headers` checks that offsets and addresses
   agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all three sizes.
-- The API may still change before the first release.
+- The API may still change before 1.0.
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
 
