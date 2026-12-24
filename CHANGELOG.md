@@ -35,8 +35,9 @@ sentence beside it.
   lengths, never the bytes of the file. The crate forbids `unsafe` code, and the package lists its
   files.
 - The crate is `no_std`, needs no allocator and has no dependencies. The minimum Rust version is
-  1.85. Twelve Kani harnesses prove the crate's claims, and each carries a falsification patch
-  that makes it fail.
+  1.85. Twelve Kani harnesses prove the per-segment bounds check, the page rounding, the refusal of
+  dynamic linking and the note reader; the README says what each covers and what stays tested only.
+  Each harness carries a falsification patch that makes it fail.
 
 ## BUGS
 
