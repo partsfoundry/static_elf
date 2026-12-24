@@ -43,7 +43,7 @@ fn entry(bytes: &[u8]) -> Result<u64, Error> {
 }
 ```
 
-The same loop at a base address, plus relocations, which only the caller knows whether to apply:
+The same loop at a base address, plus relocations (needs 0.2.0, unreleased), which only the caller knows whether to apply:
 
 ```rust
 use static_elf::{Elf, Error, PageBytes, Relocation};
@@ -281,7 +281,7 @@ They are this loader's policy, with no setting to turn one off.
 
 ## What it does not check
 
-The parse reads none of these fields. For a loader that copies file bytes into fresh pages, none matters.
+Except as noted, the parse reads none. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
@@ -289,7 +289,7 @@ The parse reads none of these fields. For a loader that copies file bytes into f
 - `e_ehsize`. The parse reads the fixed ELF64 header size.
 - `p_align` of a `PT_LOAD` on the `ET_EXEC` parses. `Elf::parse` does not check that `p_offset` and
   `p_vaddr` are equal modulo the page size either; `Headers::parse` does. A loader that maps file
-  pages directly, rather than copying them, checks that with `Headers::parse` or itself. The
+  pages directly checks that with `Headers::parse` or itself. The
   position-independent parses check that a loadable `p_align` above 1 is a power of two, and that
   the base is a multiple of the largest one.
 - The contents of every program header but `PT_LOAD`, such as `PT_TLS` and `PT_GNU_STACK`. Of
