@@ -95,6 +95,28 @@ impl Builder {
         self
     }
 
+    /// A `PT_LOAD` with an explicit `p_align`, for the position-independent parse's alignment
+    /// checks. 0 and 1 ask for no alignment.
+    pub(crate) fn seg_aligned(
+        mut self,
+        flags: u32,
+        vaddr: u64,
+        bytes: &[u8],
+        memsz: u64,
+        alignment: u64,
+    ) -> Self {
+        self.headers.push(Header {
+            kind: PT_LOAD,
+            flags,
+            virtual_address: vaddr,
+            physical_address: vaddr,
+            bytes: bytes.to_vec(),
+            memory_size_bytes: memsz,
+            alignment,
+        });
+        self
+    }
+
     /// A readable `PT_NOTE` holding `bytes`, with `p_align` `alignment` and no address.
     pub(crate) fn note_segment(mut self, alignment: u64, bytes: &[u8]) -> Self {
         self.headers.push(Header {

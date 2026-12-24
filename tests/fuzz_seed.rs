@@ -2,11 +2,11 @@
 //!
 //! `fuzz/fuzz_targets/elf_parse` returns at once on anything `Elf::parse` rejects, so a seed that
 //! stops parsing leaves the fuzzer an empty corpus while it still reports no crashes. There is one
-//! seed per machine the crate names, differing only at offset 18 (`e_machine`). They live in
-//! `tests/fixtures/`, inside the crate, and the fuzz run reads them from there as its corpus. The
-//! test picks this build's seed by the machine number in its header, not by `cfg`, so the choice
-//! cannot disagree with the bytes. The seeds are read-and-execute, so they pass the W^X refusal
-//! and reach the paths after validation.
+//! seed per machine the crate names, differing only at offset 18 (`e_machine`). They are the three
+//! top-level files in `tests/fixtures/`, beside the `position-independent` subdirectory, and the
+//! fuzz run reads them from there as its corpus. The test picks this build's seed by the machine
+//! number in its header, not by `cfg`, so the choice cannot disagree with the bytes. The seeds are
+//! read-and-execute, so they pass the W^X refusal and reach the paths after validation.
 //!
 //! Each is a 64-byte header and one 56-byte `PT_LOAD`. If a deliberate tightening of `parse`
 //! makes them invalid, regenerate them with the generator in the fuzz README.

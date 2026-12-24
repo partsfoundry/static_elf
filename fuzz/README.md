@@ -17,7 +17,8 @@ cargo +nightly fuzz run <target> "$TMPDIR/work" corpus/<target>
 
 Each `corpus/<target>` directory holds the inputs a run starts from. A crash input is not committed: it becomes a regression test in the crate, beside the code it broke.
 
-`corpus/elf_parse` also holds copies of the inputs in `tests/fixtures`.
+`corpus/elf_parse` also holds copies of the three top-level inputs in `tests/fixtures/`, beside
+the `position-independent` subdirectory, and one position-independent file from that subdirectory.
 
 ## `elf_parse`
 

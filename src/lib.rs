@@ -2,9 +2,11 @@
 //!
 //! Pure logic that builds for the host: it parses little-endian `ET_EXEC` binaries for this
 //! build's own machine (on `aarch64`, `riscv64` and `x86_64`; on another architecture the caller
-//! names the machine) and refuses a position-independent executable, a shared object, a
-//! dynamically linked program (one with a `PT_INTERP` or `PT_DYNAMIC` program header) and anything
-//! that is not an executable.
+//! names the machine) and accepts a static position-independent executable (`ET_DYN`) at a base
+//! address through [`Elf::parse_position_independent`](crate::Elf::parse_position_independent).
+//! [`Elf::parse`](crate::Elf::parse) refuses a position-independent executable and a shared
+//! object; every parse refuses a dynamically linked program (one with a `PT_INTERP` program
+//! header, or an `ET_EXEC` with a `PT_DYNAMIC` one) and anything that is not an executable.
 //!
 //! The README says what it refuses and why, and what it does not check.
 //!
@@ -41,7 +43,8 @@ pub use note::{Note, NoteSearch, NoteSegment, NoteSegments, Notes};
 /// Machine-checked proofs of the loader's front half.
 ///
 /// They prove the per-segment bounds check and the program-header offset panic-free and in bounds,
-/// and `Segment::page_range` panic-free and ordered for every page size. Totality of `Elf::parse`
+/// `Segment::page_range` panic-free and ordered for every page size, and the base, table, segment
+/// and relocation arithmetic the position-independent parse runs exact. Totality of `Elf::parse`
 /// over every byte string is past bounded model checking at a useful input size: the overlap check
 /// compares each loadable segment against every earlier one, and the header table sits at a symbolic
 /// offset in a symbolic file. So the arithmetic a hostile header can weaponize is factored into
@@ -54,11 +57,14 @@ mod forge;
 #[cfg(test)]
 mod headers_tests;
 #[cfg(test)]
+mod position_independent_tests;
+#[cfg(test)]
 mod tests;
 
 mod error;
 mod machine;
 mod parse;
+mod relocation;
 mod segment;
 
 pub use error::Error;
@@ -78,6 +84,10 @@ pub use machine::{MACHINE_AARCH64, MACHINE_RISCV64, MACHINE_X86_64};
 use parse::*;
 pub use parse::{
     Elf, Headers, LoadableHeaders, MAXIMUM_PROGRAM_HEADERS, ProgramHeader, ProgramHeaders, Segments,
+};
+use relocation::*;
+pub use relocation::{
+    IndirectRelativeRelocation, RelativeRelocation, Relocation, RelocationKind, Relocations,
 };
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};

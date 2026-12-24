@@ -56,7 +56,9 @@ impl core::fmt::Debug for Segment<'_> {
 
 impl<'a> Segment<'a> {
     /// `p_vaddr`: the virtual address the program wants this at. Its choice, and the loader
-    /// honors it or refuses.
+    /// honors it or refuses. For a segment of a position-independent executable parsed at a base
+    /// address this is `base_address + p_vaddr`, neither the program's chosen address nor the
+    /// segment's own; the raw field stays in [`Elf::program_headers`](crate::Elf::program_headers).
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_vaddr")]
@@ -72,7 +74,8 @@ impl<'a> Segment<'a> {
     /// [`virtual_address`](Self::virtual_address) and never this. Most linkers write the two equal
     /// for a user program, which is the trap: a loader that reads the wrong one works until it
     /// meets a kernel image, whose segments are linked high and loaded low with no fixed offset
-    /// between the two. Nothing in the parse checks it.
+    /// between the two. Nothing in the parse checks it, and the position-independent parse does
+    /// not rebase it: this is the raw `p_paddr` the file holds, like every program-header field.
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[doc(alias = "p_paddr")]
@@ -124,8 +127,10 @@ impl<'a> Segment<'a> {
         self.offset
     }
 
-    /// `p_align`: the alignment the file asks for, in bytes. 0 and 1 ask for none. Nothing in the
-    /// parse checks it.
+    /// `p_align`: the alignment the file asks for, in bytes. 0 and 1 ask for none. The `ET_EXEC`
+    /// parses do not check it. A position-independent parse refuses a loadable segment whose
+    /// `p_align` is above 1 and is not a power of two, and requires the base address to be a
+    /// multiple of the largest one.
     ///
     /// Name: ratified 2026-12-09 (UTC).
     #[doc(alias = "p_align")]

@@ -826,6 +826,37 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::BadNoteSegmentAlignment { alignment: 2 },
         Error::NoteOutOfBounds { offset },
         Error::DuplicateNote { offset },
+        Error::NotPositionIndependent,
+        Error::MisalignedBaseAddress {
+            base_address: 0x1000,
+            alignment: 0x2000,
+        },
+        Error::BadSegmentAlignment { index, offset },
+        Error::NeedsLibrary { index, offset },
+        Error::DuplicateDynamicSegment { index, offset },
+        Error::BadDynamicSegmentSize { index, offset },
+        Error::UnterminatedDynamicSegment { index, offset },
+        Error::UnsupportedDynamicEntry { tag: 36, offset },
+        Error::UnsupportedRelocationFormat { value: 17, offset },
+        Error::BadRelocationEntrySize {
+            entry_size_bytes: 25,
+            offset,
+        },
+        Error::BadRelocationTableSize {
+            size_bytes: 25,
+            offset,
+        },
+        Error::RelocationTableOffsetOverflow { offset },
+        Error::RelocationTableOutOfBounds { offset },
+        Error::UnsupportedRelocation { kind: 0, offset },
+        Error::RelocationWithSymbol {
+            offset,
+            symbol_index: 3,
+        },
+        Error::RelocationVirtualAddressOverflow { offset },
+        Error::RelocationTargetOutOfBounds { offset },
+        Error::RelocationResolverNotExecutable { offset },
+        Error::EntryVirtualAddressOverflow,
     ];
     let mut seen = HashSet::new();
     for text in errors.iter().map(ToString::to_string) {
