@@ -84,11 +84,12 @@ found 13 findings on the README, one falsification record and the test's own ste
    target-feature=+crt-static -C relocation-model=static` accepted at 4 KiB pages, while default
    `gcc`, default `rustc`, `gcc -static-pie` and `gcc -no-pie` failed. Issue #57 adds a working
    command and a linker script or flags.
-6. **The page size.** Ordinary static `x86_64` files linked for the default 4 KiB page earn
-   `SegmentsOverlap` at 16 and 64 KiB pages, and the README did not warn of it. Files linked with
-   `-z max-page-size=65536` pass at all three sizes. This pull request records the refusal and the
-   cause in `README.md` `BUGS` as the 2026-12-24 ruling asks. Issue #57 covers a working build
-   command and names the linker setting.
+6. **The page size.** Ordinary static `x86_64` files linked for the default 4 KiB page are refused
+   at 16 and 64 KiB pages, and the README did not warn of it. `gcc` output earns `SegmentsOverlap`
+   from both parses; `rustc` output earns `SegmentsOverlap` from `Elf` and `SegmentNotCongruent`
+   from `Headers`. Measured after the run: files linked with `-z max-page-size=65536` pass at all
+   three sizes. This pull request records the refusal and the cause in `README.md` `BUGS` as the
+   2026-12-24 ruling asks. Issue #57 covers a working build command and names the linker setting.
 7. **The comparison.** The comparison omitted `elfldr` 0.1.1, first released 2026-11-28, and
    called `elfloader` the closest to this crate's job. This pull request adds `elfldr` to the
    comparison and `docs/compared-crates.toml`, and says `elfloader` is also close.
@@ -101,10 +102,10 @@ found 13 findings on the README, one falsification record and the test's own ste
    `PageRoundedEndOverflow`. Issue #54 adds them with the corrected variant names.
 10. **Falsification records and `patch`.** `patch -p1` on
     `falsifications/verification.check_segment_bounds_never_panics.patch` reported its hunk 12
-    lines from the recorded line. Eight of the twelve records apply 12 lines from their recorded
-    lines, and `patch -R -p1` left `src/parse.rs.orig`. The falsification check still holds
-    because the region anchor matches; the report asks for the records or the README to say so.
-    The cleanup issue #48 carries the line.
+    lines from the recorded line. Measured after the run: eight of the twelve records apply 12
+    lines from their recorded lines, and `patch -R -p1` left `src/parse.rs.orig`. The falsification
+    check still holds because the region anchor matches; the report asks for the records or the
+    README to say so. The cleanup issue #48 carries the line.
 11. **Untyped examples.** The `README.md` snippets carry `rust,ignore`, so `cargo test` does
     not compile them, and they give no types. A `usize` length, the natural choice beside a byte
     slice, fails `Headers::parse` with `error[E0308]: mismatched types`; it needs a `u64`. Issue
@@ -120,7 +121,8 @@ found 13 findings on the README, one falsification record and the test's own ste
 1. Is a git dependency on a tag the intended way to use the crate before 0.1.0 ships? Issue
    #56 answers it.
 2. Which linker settings or script make an executable pass at 16 and 64 KiB pages?
-   `-z max-page-size=65536` passes at all three sizes; issue #57 adds a working build command.
+   Measured after the run: `-z max-page-size=65536` passes at all three sizes; issue #57 adds a
+   working build command.
 3. Does `build-essential` count as an assumed prerequisite, or should `cargo test` work without
    it? Issue #55 names the C linker and its Ubuntu package.
 4. Who records the date in step 4 of the stranger test? This pull request gives that step to the
