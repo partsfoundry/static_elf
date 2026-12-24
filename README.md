@@ -231,9 +231,9 @@ is at `https://docs.rs/static_elf`.
 ## Building, testing and proving
 
 Install Rust with [rustup](https://rustup.rs) if you have none. `cargo build` needs only a Rust
-toolchain at the minimum version below. `cargo test` also needs a C linker to link its test
-binaries: on Ubuntu, `sudo apt install build-essential`. `cargo test` runs the unit tests, which
-forge hostile files by hand, the documentation examples and a test that the seeds in
+toolchain at the minimum version below. `cargo test` and `cargo run --example` also need a C linker
+to link their binaries: on Ubuntu, `sudo apt install build-essential`. `cargo test` runs the unit
+tests, which forge hostile files by hand, the documentation examples and a test that the seeds in
 `tests/fixtures/` still parse. The crate is `no_std`, so it builds for the bare-metal targets:
 
 ```sh
@@ -274,9 +274,9 @@ To check the minimum Rust version, which `Cargo.toml` sets as `rust-version = "1
   file tried (gcc, clang, lld, Rust and busybox). At 16 and 64 KiB pages both refused ordinary
   `x86_64` output linked for the default 4 KiB page. At 16 KiB the result depends on the file's
   layout: a few small files linked with `-z noseparate-code` passed `Elf::parse_with`, and some of
-  those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. Only
-  `Headers` checks that offsets and addresses agree modulo the page size. Files linked with
-  `-z max-page-size=65536` passed at all three sizes.
+  those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. A file
+  with one `PT_LOAD` can pass at all three sizes. Only `Headers` checks that offsets and addresses
+  agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all three sizes.
 - The API may still change before the first release.
 
 ## How it differs from NuttX, object, goblin, elf, xmas-elf, elfloader and elfldr
