@@ -197,14 +197,15 @@ Notes inside a segment are padded to 8 bytes when its `p_align` is 8, and to 4 b
 
 ## What is proven
 
-Nineteen Kani harnesses. Fifteen in `src/verification.rs` prove the per-segment bounds check
-panic-free and in bounds, the program-header offset a whole header inside the table, and a
-page-rounded end exact. They prove `Segment::page_range` panic-free and ordered for every
-power-of-two page size, and only `PT_INTERP` and `PT_DYNAMIC` refused as dynamic linking. Seven more prove the base-alignment
-refusal exact, the rebased address, segment range, signed addend and table end checked sums, a
-table's file range inside its segment, and the eight-byte target test exact. Four in `src/note.rs`
-prove the note search and decoder panic-free and in bounds. Totality of `Elf::parse` over every
-byte string is past bounded model checking, so the tests cover hostile files by example.
+Nineteen Kani harnesses, fifteen of them in `src/verification.rs`. Eight of those prove the
+per-segment bounds check panic-free and in bounds, the program-header offset a whole header inside
+the table, and a page-rounded end exact. They also prove `Segment::page_range` panic-free and
+ordered for every power-of-two page size, and only `PT_INTERP` and `PT_DYNAMIC` refused as dynamic
+linking. The other seven prove the base-alignment refusal exact, the rebased address, segment
+range, signed addend and table end checked sums, a table's file range inside its segment, and the
+eight-byte target test exact. Four in `src/note.rs` prove the note search and decoder panic-free
+and in bounds. Totality of `Elf::parse` over every byte string is past bounded model checking, so
+the tests cover hostile files by example.
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`, which downloads a model checker and its
@@ -252,8 +253,8 @@ They read the dynamic section and refuse what they cannot apply safely. That cov
 library, a duplicate or malformed dynamic section, an unread relocation format or table, a
 symbol-bearing or overflowing relocation, and a target or `IRELATIVE` resolver outside its
 segment. The table names each refusal.
-The refusals in the table cover well-formed ELF. They are this loader's policy, with no setting to
-turn one off.
+The refusals in the table cover well-formed ELF and a malformed dynamic section or relocation table.
+They are this loader's policy, with no setting to turn one off.
 
 | refusal | why |
 |---|---|

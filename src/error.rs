@@ -704,8 +704,9 @@ impl core::fmt::Display for Error {
 }
 
 impl Error {
-    /// The sentence for a refusal only the position-independent parse returns. A later variant
-    /// with no arm here prints nothing, which `every_refusal_prints_a_distinct_sentence` catches.
+    /// The sentence for a refusal only the position-independent parse returns. Naming the
+    /// fixed-address variants makes the match exhaustive, so a later variant fails to compile until
+    /// it has a sentence here.
     fn fmt_position_independent(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             Error::NotPositionIndependent => f.write_str(
@@ -791,7 +792,34 @@ impl Error {
             Error::EntryVirtualAddressOverflow => {
                 f.write_str("the base address plus the entry point overflows")
             }
-            _ => Ok(()),
+            Error::TooSmall
+            | Error::BadMagic
+            | Error::Not64Bit
+            | Error::NotLittleEndian
+            | Error::BadVersion
+            | Error::WrongMachine { .. }
+            | Error::NeedsRelocation
+            | Error::NotExecutable
+            | Error::NeedsInterpreter { .. }
+            | Error::NeedsDynamicLinking { .. }
+            | Error::ProgramHeaderEntryTooSmall { .. }
+            | Error::ProgramHeadersOffsetOverflow
+            | Error::ProgramHeadersOutOfBounds { .. }
+            | Error::TooManyProgramHeaders { .. }
+            | Error::SegmentOutOfBounds { .. }
+            | Error::SegmentOffsetOverflow { .. }
+            | Error::MemorySmallerThanFile { .. }
+            | Error::MemorySizeZero { .. }
+            | Error::WritableAndExecutable { .. }
+            | Error::SegmentUnreachable { .. }
+            | Error::SegmentsOverlap { .. }
+            | Error::EntryNotExecutable
+            | Error::VirtualAddressOverflow { .. }
+            | Error::PageRoundedEndOverflow { .. }
+            | Error::SegmentNotCongruent { .. }
+            | Error::BadNoteSegmentAlignment { .. }
+            | Error::NoteOutOfBounds { .. }
+            | Error::DuplicateNote { .. } => Ok(()),
         }
     }
 }
