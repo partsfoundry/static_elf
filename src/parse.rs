@@ -115,9 +115,9 @@ impl<'a> Elf<'a> {
     ///
     /// # Errors
     ///
-    /// Every variant of [`Error`] except the three a note lookup returns:
-    /// [`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment), [`NoteOutOfBounds`](Error::NoteOutOfBounds) and
-    /// [`DuplicateNote`](Error::DuplicateNote).
+    /// Every variant of [`Error`] except [`SegmentNotCongruent`](Error::SegmentNotCongruent) and the three a note
+    /// lookup returns: [`BadNoteSegmentAlignment`](Error::BadNoteSegmentAlignment),
+    /// [`NoteOutOfBounds`](Error::NoteOutOfBounds) and [`DuplicateNote`](Error::DuplicateNote).
     ///
     /// Name: ratified 2026-11-21 (UTC).
     #[cfg(any(
