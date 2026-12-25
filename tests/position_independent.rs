@@ -9,13 +9,15 @@
 //! | `rust_musl_x86_64.elf` | `rustc --edition 2024 -C panic=abort --target x86_64-unknown-linux-musl -C link-self-contained=no -C linker=rust-lld -C link-arg=-nostdlib small.rs` |
 //! | `rust_gnu_static_x86_64.elf` | `rustc --edition 2024 -C panic=abort --target x86_64-unknown-linux-gnu -C target-feature=+crt-static -C link-arg=-nostdlib -C link-arg=-nostartfiles small.rs` |
 //! | `gcc_static_pie_x86_64.elf` | `gcc -static-pie -nostdlib -Wl,-e,_start gcc.c` |
+//! | `gcc_shared_x86_64.elf` | `gcc -shared -Wl,-e,_start shared.c` |
 //!
 //! The Rust sources are `#![no_std] #![no_main]` programs: `none.rs` holds a `#[used]` table of
 //! three function pointers, and `small.rs` (used by the musl and crt-static builds) a table of two.
 //! `gcc.c` holds an `ifunc` resolver beside a table, so the file carries an `IRELATIVE` entry.
+//! `shared.c` defines `void _start(void) {}` so the shared object has an entry point.
 //!
 //! Written on 2026-12-24 (UTC) with `rustc 1.100.1 (20ddd0171 2026-11-25)` and
-//! `gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0`.
+//! `gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0`; `gcc_shared_x86_64.elf` uses the same `gcc`.
 
 use static_elf::{Elf, Error, MACHINE_X86_64, Relocation};
 
@@ -26,6 +28,7 @@ const RUST_NONE: &[u8] = include_bytes!("fixtures/position-independent/rust_none
 const RUST_MUSL: &[u8] = include_bytes!("fixtures/position-independent/rust_musl_x86_64.elf");
 const RUST_GNU: &[u8] = include_bytes!("fixtures/position-independent/rust_gnu_static_x86_64.elf");
 const GCC: &[u8] = include_bytes!("fixtures/position-independent/gcc_static_pie_x86_64.elf");
+const GCC_SHARED: &[u8] = include_bytes!("fixtures/position-independent/gcc_shared_x86_64.elf");
 
 const R_X86_64_RELATIVE: u32 = 8;
 const R_X86_64_IRELATIVE: u32 = 37;
@@ -127,6 +130,38 @@ fn raw_relocations(bytes: &[u8]) -> Vec<(u64, u32, i64)> {
     out
 }
 
+/// The index and file offset of the `PT_DYNAMIC` program header, read from the file's own bytes.
+fn dynamic_header(bytes: &[u8]) -> (usize, usize) {
+    fn u16le(bytes: &[u8], at: usize) -> u16 {
+        u16::from_le_bytes([bytes[at], bytes[at + 1]])
+    }
+    fn u32le(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    }
+    fn u64le(bytes: &[u8], at: usize) -> u64 {
+        u64::from_le_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+            bytes[at + 4],
+            bytes[at + 5],
+            bytes[at + 6],
+            bytes[at + 7],
+        ])
+    }
+    let phoff = usize::try_from(u64le(bytes, 32)).unwrap();
+    let phentsize = usize::from(u16le(bytes, 54));
+    let phnum = usize::from(u16le(bytes, 56));
+    for i in 0..phnum {
+        let ph = phoff + i * phentsize;
+        if u32le(bytes, ph) == 2 {
+            return (i, ph);
+        }
+    }
+    panic!("no PT_DYNAMIC program header");
+}
+
 /// Every claim the tests make about one fixture.
 fn check(bytes: &[u8], expected_relative_at_least: usize, expected_indirect: bool) {
     let elf = Elf::parse_position_independent_for_machine(bytes, MACHINE_X86_64, BASE)
@@ -213,6 +248,16 @@ fn the_gcc_static_pie_fixture_has_an_irelative_entry() {
 }
 
 #[test]
+fn a_gcc_shared_object_with_an_entry_is_refused() {
+    let (index, offset) = dynamic_header(GCC_SHARED);
+    assert!(matches!(
+        Elf::parse_position_independent_for_machine(GCC_SHARED, MACHINE_X86_64, BASE),
+        Err(Error::MissingPositionIndependentFlag { index: i, offset: o, .. })
+            if (i, o) == (index, offset)
+    ));
+}
+
+#[test]
 fn a_base_of_two_kibibytes_is_refused_for_these_files() {
     // The files' `p_align` is 0x1000, so a 2 KiB base is refused for the page alone.
     assert!(matches!(
@@ -223,7 +268,7 @@ fn a_base_of_two_kibibytes_is_refused_for_these_files() {
 
 #[test]
 fn every_fixture_is_smaller_than_twenty_kibibytes() {
-    for file in [RUST_NONE, RUST_MUSL, RUST_GNU, GCC] {
+    for file in [RUST_NONE, RUST_MUSL, RUST_GNU, GCC, GCC_SHARED] {
         assert!(file.len() < 20 * 1024, "{} bytes", file.len());
     }
 }

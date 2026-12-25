@@ -424,6 +424,23 @@ pub enum Error {
         /// Name: provisional.
         offset: usize,
     },
+    /// A `PT_DYNAMIC` program header in a position-independent file whose `DT_FLAGS_1` entry is
+    /// absent or lacks `DF_1_PIE`. A position-independent executable marks itself with that bit; a
+    /// file with no `PT_DYNAMIC` header stays accepted, because it has nowhere to carry the flag.
+    ///
+    /// Name: provisional.
+    #[doc(alias = "DF_1_PIE")]
+    #[non_exhaustive]
+    MissingPositionIndependentFlag {
+        /// The program header that names the dynamic section, counted from 0.
+        ///
+        /// Name: provisional.
+        index: usize,
+        /// Where that program header starts in the file.
+        ///
+        /// Name: provisional.
+        offset: usize,
+    },
     /// A `PT_DYNAMIC` program header whose `p_filesz` is not a multiple of the 16-byte dynamic
     /// entry, so its bytes do not hold whole entries.
     ///
@@ -731,6 +748,10 @@ impl Error {
             Error::DuplicateDynamicSegment { index, offset } => write!(
                 f,
                 "program header {index} at byte {offset}: a second dynamic section"
+            ),
+            Error::MissingPositionIndependentFlag { index, offset } => write!(
+                f,
+                "program header {index} at byte {offset}: the dynamic section lacks DF_1_PIE"
             ),
             Error::BadDynamicSegmentSize { index, offset } => write!(
                 f,

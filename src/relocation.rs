@@ -25,6 +25,10 @@ const DT_RELAENT: i64 = 9;
 const DT_PLTREL: i64 = 20;
 /// `DT_JMPREL`: the procedure-linkage relocation table's address.
 const DT_JMPREL: i64 = 23;
+/// `DT_FLAGS_1`: the dynamic flags word, which carries `DF_1_PIE`.
+const DT_FLAGS_1: i64 = 0x6fff_fffb;
+/// `DF_1_PIE`: the file is a position-independent executable.
+const DF_1_PIE: u64 = 0x0800_0000;
 /// `DT_RELA` as `DT_PLTREL` names it.
 const DT_RELA_FORMAT: u64 = 7;
 /// The size of an `Elf64_Rela` entry.
@@ -381,6 +385,7 @@ pub(crate) fn parse_dynamic_section(
     let mut relasz: Option<(u64, usize)> = None;
     let mut jmprel: Option<(u64, usize)> = None;
     let mut pltrelsz: Option<(u64, usize)> = None;
+    let mut flags_1: Option<u64> = None;
 
     let mut offset = dynamic.start;
     let mut terminated = false;
@@ -421,6 +426,7 @@ pub(crate) fn parse_dynamic_section(
             DT_RELASZ => relasz = Some((value, offset)),
             DT_JMPREL => jmprel = Some((value, offset)),
             DT_PLTRELSZ => pltrelsz = Some((value, offset)),
+            DT_FLAGS_1 => flags_1 = Some(value),
             _ if is_unsupported_dynamic_tag(tag, machine) => {
                 return Err(Error::UnsupportedDynamicEntry { tag, offset });
             }
@@ -430,6 +436,12 @@ pub(crate) fn parse_dynamic_section(
     }
     if !terminated {
         return Err(Error::UnterminatedDynamicSegment {
+            index: dynamic.index,
+            offset: dynamic.header_offset,
+        });
+    }
+    if flags_1.is_none_or(|flags_1| flags_1 & DF_1_PIE == 0) {
+        return Err(Error::MissingPositionIndependentFlag {
             index: dynamic.index,
             offset: dynamic.header_offset,
         });
@@ -742,13 +754,17 @@ impl<'a> Elf<'a> {
     /// relocation. Who relocates depends on the file: `gcc -static-pie` and Rust for
     /// `x86_64-unknown-linux-musl` (or `x86_64-unknown-linux-gnu` with `crt-static`) carry their
     /// own startup code and a loader leaves the entries alone, while Rust's
-    /// `x86_64-unknown-none` output leaves them to the loader. A self-contained shared object
-    /// whose `e_entry` lies in an executable segment is accepted too, because `e_type` is the same
-    /// for both `ET_DYN` kinds; the caller must know that the file is a program.
+    /// `x86_64-unknown-none` output leaves them to the loader.
+    ///
+    /// A `PT_DYNAMIC` header without `DF_1_PIE` in `DT_FLAGS_1`, as a shared object has, is refused as
+    /// [`Error::MissingPositionIndependentFlag`], unless an earlier check such as
+    /// [`Error::NeedsLibrary`] refuses the file first. A file with no `PT_DYNAMIC` header is accepted
+    /// when its `e_entry` lies in an executable segment; the caller must know it is a program.
     ///
     /// Apply every `Relative` entry before calling any `IndirectRelative` resolver: the table's
-    /// file order does not promise that. When a table's address or size tag repeats, its last
-    /// value counts; every `DT_RELAENT` and `DT_PLTREL` must hold the supported value.
+    /// file order does not promise that. When `DT_RELA`, `DT_RELASZ`, `DT_JMPREL`, `DT_PLTRELSZ` or
+    /// `DT_FLAGS_1` repeats, its last value counts; every `DT_RELAENT` and `DT_PLTREL` must hold the
+    /// supported value.
     ///
     /// Name: provisional.
     pub fn relocations(&self) -> Relocations<'a> {

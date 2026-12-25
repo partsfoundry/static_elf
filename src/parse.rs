@@ -268,9 +268,10 @@ impl<'a> Elf<'a> {
     /// with their addresses modulo the page size, and [`Error::SegmentNotCongruent`] never comes
     /// from here.
     ///
-    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
-    /// too, because `e_type` is `ET_DYN` for both kinds; the caller must know that the file is a
-    /// program.
+    /// A `PT_DYNAMIC` header without `DF_1_PIE` in `DT_FLAGS_1`, as a shared object has, is refused as
+    /// [`Error::MissingPositionIndependentFlag`], unless an earlier check such as
+    /// [`Error::NeedsLibrary`] refuses the file first. A file with no `PT_DYNAMIC` header is accepted
+    /// when its `e_entry` lies in an executable segment; the caller must know it is a program.
     ///
     /// **Who relocates.** The output of `gcc -static-pie` and of Rust for
     /// `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with `crt-static`) carries its
@@ -314,9 +315,12 @@ impl<'a> Elf<'a> {
     /// the base; [`physical_address`](Segment::physical_address) and
     /// [`program_headers`](Self::program_headers) keep the raw fields.
     ///
-    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
-    /// too, because `e_type` is `ET_DYN` for both kinds; the caller must know that the file is a
-    /// program. The output of `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and
+    /// A `PT_DYNAMIC` header without `DF_1_PIE` in `DT_FLAGS_1`, as a shared object has, is refused as
+    /// [`Error::MissingPositionIndependentFlag`], unless an earlier check such as
+    /// [`Error::NeedsLibrary`] refuses the file first. A file with no `PT_DYNAMIC` header is accepted
+    /// when its `e_entry` lies in an executable segment; the caller must know it is a program.
+    ///
+    /// The output of `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and
     /// `x86_64-unknown-linux-gnu` with `crt-static`) relocates itself, and a loader leaves its
     /// entries alone; Rust's `x86_64-unknown-none` output does not, and its loader must apply
     /// them. The crate applies no relocation and calls no `IRELATIVE` resolver.
@@ -348,12 +352,15 @@ impl<'a> Elf<'a> {
     /// the base; [`physical_address`](Segment::physical_address) and
     /// [`program_headers`](Self::program_headers) keep the raw fields.
     ///
-    /// A self-contained shared object whose `e_entry` lies in an executable segment is accepted
-    /// too; the caller must know that the file is a program. The output of `gcc -static-pie` and
-    /// of Rust for `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with `crt-static`)
-    /// relocates itself, and a loader leaves its entries alone; Rust's `x86_64-unknown-none`
-    /// output does not, and its loader must apply them. The crate applies no relocation and calls
-    /// no `IRELATIVE` resolver.
+    /// A `PT_DYNAMIC` header without `DF_1_PIE` in `DT_FLAGS_1`, as a shared object has, is refused as
+    /// [`Error::MissingPositionIndependentFlag`], unless an earlier check such as
+    /// [`Error::NeedsLibrary`] refuses the file first. A file with no `PT_DYNAMIC` header is accepted
+    /// when its `e_entry` lies in an executable segment; the caller must know it is a program.
+    ///
+    /// The output of `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and
+    /// `x86_64-unknown-linux-gnu` with `crt-static`) relocates itself, and a loader leaves its
+    /// entries alone; Rust's `x86_64-unknown-none` output does not, and its loader must apply
+    /// them. The crate applies no relocation and calls no `IRELATIVE` resolver.
     ///
     /// # Errors
     ///
