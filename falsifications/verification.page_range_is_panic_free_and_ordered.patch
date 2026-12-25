@@ -14,7 +14,7 @@ Region: 1 src/segment.rs Segment::page_range sha256:d9650ab0347bb87a3a51a4c33618
 diff --git a/src/segment.rs b/src/segment.rs
 --- a/src/segment.rs
 +++ b/src/segment.rs
-@@ -185,7 +185,7 @@
+@@ -190,7 +190,7 @@
              .virtual_address
              .saturating_add(self.memory_size_bytes)
              .div_ceil(page_bytes)

@@ -15,7 +15,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..2c5cc8b 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -950,7 +950,7 @@
+@@ -1484,7 +1484,7 @@
      let end = p_offset
          .checked_add(filesz)
          .ok_or(SegmentCause::OffsetOverflow)?;

@@ -237,7 +237,8 @@ git checkout -- src
 ```
 
 The run ends `Complete - 0 successfully verified harnesses, 1 failures, 1 total.` Outside a git
-checkout, `patch -p1 < <file>` applies a record and `patch -R -p1 < <file>` takes it out again.
+checkout, `patch --no-backup-if-mismatch -p1 < <file>` applies a record and leaves no `.orig` file.
+Add `-R` to take it out again.
 
 ## What it refuses, and why
 

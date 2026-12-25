@@ -14,7 +14,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..0193680 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -947,9 +947,7 @@
+@@ -1481,9 +1481,7 @@
  
      // The file range must lie within the file. `p_offset` and `filesz` are hostile, so the add is
      // checked rather than trusted.
