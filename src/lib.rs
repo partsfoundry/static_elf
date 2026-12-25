@@ -8,6 +8,9 @@
 //! object; every parse refuses a dynamically linked program (one with a `PT_INTERP` program
 //! header, or an `ET_EXEC` with a `PT_DYNAMIC` one) and anything that is not an executable.
 //!
+//! The position-independent parses also refuse a `PT_DYNAMIC` header whose `DT_FLAGS_1` lacks
+//! `DF_1_PIE` (`Error::MissingPositionIndependentFlag`).
+//!
 //! The README says what it refuses and why, and what it does not check.
 //!
 //! # Examples

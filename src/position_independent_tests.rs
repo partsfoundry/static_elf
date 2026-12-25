@@ -30,6 +30,8 @@ const DT_RELASZ: i64 = 8;
 const DT_RELAENT: i64 = 9;
 const DT_PLTREL: i64 = 20;
 const DT_JMPREL: i64 = 23;
+const DT_FLAGS_1: i64 = 0x6fff_fffb;
+const DF_1_PIE: u64 = 0x0800_0000;
 
 const R_X86_64_RELATIVE: u32 = 8;
 const R_X86_64_IRELATIVE: u32 = 37;
@@ -88,7 +90,9 @@ fn pie_for(machine: u16, table: &[u8], dynamic: &[u8]) -> Vec<u8> {
 
 /// The usual file, for `x86_64`, with a dynamic section and a table at [`DATA_VADDR`].
 fn pie(table: &[u8], entries: &[DynamicEntry]) -> Vec<u8> {
-    pie_for(MACHINE_X86_64, table, &dynamic_section(entries))
+    let mut entries = entries.to_vec();
+    entries.push((DT_FLAGS_1, DF_1_PIE));
+    pie_for(MACHINE_X86_64, table, &dynamic_section(&entries))
 }
 
 /// A file with no `PT_DYNAMIC` at all.
@@ -246,7 +250,11 @@ fn every_machines_relocation_numbers_are_read() {
             let bytes = pie_for(
                 machine,
                 &table,
-                &dynamic_section(&[(DT_RELA, DATA_VADDR), (DT_RELASZ, 24)]),
+                &dynamic_section(&[
+                    (DT_RELA, DATA_VADDR),
+                    (DT_RELASZ, 24),
+                    (DT_FLAGS_1, DF_1_PIE),
+                ]),
             );
             let elf = Elf::parse_position_independent_for_machine(&bytes, machine, BASE)
                 .expect("the named machine reads its own relocation numbers");
@@ -688,10 +696,64 @@ fn the_elf_parse_still_refuses_a_position_independent_file() {
 }
 
 #[test]
-fn a_self_contained_shared_object_with_an_entry_is_accepted() {
+fn a_file_without_a_dynamic_section_is_accepted_without_the_flag() {
     let bytes = pie_without_dynamic();
-    let elf = parse_pie(&bytes).expect("ET_DYN is the same type for a program and a shared object");
+    let elf = parse_pie(&bytes).expect("a file without PT_DYNAMIC has nowhere to carry DF_1_PIE");
     assert_eq!(elf.entry(), BASE + CODE_VADDR);
+}
+
+#[test]
+fn a_dynamic_section_without_a_flags_1_entry_is_refused() {
+    let bytes = pie_for(MACHINE_X86_64, &[], &dynamic_section(&[]));
+    assert_eq!(
+        parse_pie(&bytes).err(),
+        Some(Error::MissingPositionIndependentFlag {
+            index: 2,
+            offset: program_header_offset_of(&bytes, 2),
+        })
+    );
+}
+
+#[test]
+fn a_dynamic_section_whose_flags_1_lacks_df_1_pie_is_refused() {
+    for value in [0u64, 1] {
+        let bytes = pie_for(
+            MACHINE_X86_64,
+            &[],
+            &dynamic_section(&[(DT_FLAGS_1, value)]),
+        );
+        assert_eq!(
+            parse_pie(&bytes).err(),
+            Some(Error::MissingPositionIndependentFlag {
+                index: 2,
+                offset: program_header_offset_of(&bytes, 2),
+            }),
+            "flags_1 {value}"
+        );
+    }
+}
+
+#[test]
+fn a_repeated_flags_1_entry_counts_its_last_value() {
+    let accepted = pie_for(
+        MACHINE_X86_64,
+        &[],
+        &dynamic_section(&[(DT_FLAGS_1, 0), (DT_FLAGS_1, DF_1_PIE)]),
+    );
+    parse_pie(&accepted).expect("the last flags_1 value sets DF_1_PIE");
+
+    let refused = pie_for(
+        MACHINE_X86_64,
+        &[],
+        &dynamic_section(&[(DT_FLAGS_1, DF_1_PIE), (DT_FLAGS_1, 0)]),
+    );
+    assert_eq!(
+        parse_pie(&refused).err(),
+        Some(Error::MissingPositionIndependentFlag {
+            index: 2,
+            offset: program_header_offset_of(&refused, 2),
+        })
+    );
 }
 
 #[test]

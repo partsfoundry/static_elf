@@ -834,6 +834,7 @@ fn every_refusal_prints_a_distinct_sentence() {
         Error::BadSegmentAlignment { index, offset },
         Error::NeedsLibrary { index, offset },
         Error::DuplicateDynamicSegment { index, offset },
+        Error::MissingPositionIndependentFlag { index, offset },
         Error::BadDynamicSegmentSize { index, offset },
         Error::UnterminatedDynamicSegment { index, offset },
         Error::UnsupportedDynamicEntry { tag: 36, offset },
