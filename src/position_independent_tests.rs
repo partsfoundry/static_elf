@@ -143,7 +143,6 @@ fn a_relative_entry_gives_the_rebased_value_and_virtual_address() {
     let elf = parse_pie(&bytes).expect("a static PIE parses");
     let entries: Vec<_> = elf.relocations().collect();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].kind(), RelocationKind::Relative);
     assert_eq!(entries[0].virtual_address(), BASE + DATA_VADDR);
     match entries[0] {
         Relocation::Relative(relocation) => {
@@ -164,11 +163,10 @@ fn an_indirect_relative_entry_gives_the_resolver_virtual_address() {
     let elf = parse_pie(&bytes).expect("an IRELATIVE entry with an executable resolver parses");
     let entries: Vec<_> = elf.relocations().collect();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].kind(), RelocationKind::IndirectRelative);
     match entries[0] {
         Relocation::IndirectRelative(relocation) => {
             assert_eq!(relocation.virtual_address(), BASE + DATA_VADDR);
-            assert_eq!(relocation.resolver_address(), BASE + CODE_VADDR);
+            assert_eq!(relocation.resolver_virtual_address(), BASE + CODE_VADDR);
         }
         Relocation::Relative(_) => panic!("an IRELATIVE entry is not RELATIVE"),
     }
@@ -312,7 +310,7 @@ fn a_relocation_target_outside_a_writable_segment_is_refused() {
     let bytes = pie(&table, &[(DT_RELA, DATA_VADDR), (DT_RELASZ, 24)]);
     assert_eq!(
         parse_pie(&bytes).err(),
-        Some(Error::RelocationTargetOutOfBounds {
+        Some(Error::RelocationTargetNotWritable {
             offset: segment_file_offset(&bytes, 1),
         })
     );
@@ -324,7 +322,7 @@ fn a_relocation_target_crossing_the_memory_size_is_refused() {
     let bytes = pie(&table, &[(DT_RELA, DATA_VADDR), (DT_RELASZ, 24)]);
     assert_eq!(
         parse_pie(&bytes).err(),
-        Some(Error::RelocationTargetOutOfBounds {
+        Some(Error::RelocationTargetNotWritable {
             offset: segment_file_offset(&bytes, 1),
         })
     );
@@ -473,7 +471,7 @@ fn a_relocation_table_virtual_address_whose_end_overflows_is_refused() {
     let bytes = pie(&table, &[(DT_RELA, u64::MAX - 3), (DT_RELASZ, 24)]);
     assert_eq!(
         parse_pie(&bytes).err(),
-        Some(Error::RelocationTableOffsetOverflow {
+        Some(Error::RelocationTableVirtualAddressOverflow {
             offset: segment_file_offset(&bytes, 2),
         })
     );

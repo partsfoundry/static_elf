@@ -89,9 +89,7 @@ pub use parse::{
     Elf, Headers, LoadableHeaders, MAXIMUM_PROGRAM_HEADERS, ProgramHeader, ProgramHeaders, Segments,
 };
 use relocation::*;
-pub use relocation::{
-    IndirectRelativeRelocation, RelativeRelocation, Relocation, RelocationKind, Relocations,
-};
+pub use relocation::{IndirectRelativeRelocation, RelativeRelocation, Relocation, Relocations};
 use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
 

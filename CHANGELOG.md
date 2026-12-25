@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.1-pre.1
 
 - `Elf::parse_position_independent`, `Elf::parse_position_independent_for_machine` and
   `Elf::parse_position_independent_with` accept a static position-independent executable (`ET_DYN`)
@@ -12,8 +12,8 @@ sentence beside it.
   `Error::NeedsRelocation`.
 - `Elf::relocations` yields `Relocations`, borrowed from the file alone. Each entry is a
   `Relocation`, a sum type whose `Relative` arm gives `RelativeRelocation::value()` and whose
-  `IndirectRelative` arm gives `IndirectRelativeRelocation::resolver_address()`, so no expression
-  reads a resolver's address as a value to write. `RelocationKind` is the tag.
+  `IndirectRelative` arm gives `IndirectRelativeRelocation::resolver_virtual_address()`, so no
+  expression reads a resolver's address as a value to write.
 - The parse refuses a base that is not a multiple of the page size and of the largest loadable
   `p_align` above 1 (`MisalignedBaseAddress`), and a loadable `p_align` above 1 that is not a power
   of two (`BadSegmentAlignment`).
@@ -25,11 +25,10 @@ sentence beside it.
   `DuplicateDynamicSegment`, `MissingPositionIndependentFlag`, `BadDynamicSegmentSize`,
   `UnterminatedDynamicSegment`,
   `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`,
-  `BadRelocationTableSize`, `RelocationTableOffsetOverflow`, `RelocationTableOutOfBounds`,
+  `BadRelocationTableSize`, `RelocationTableVirtualAddressOverflow`, `RelocationTableOutOfBounds`,
   `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`,
-  `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable` and
-  `EntryVirtualAddressOverflow`. Every new public name this release adds is provisional until
-  0.2.0 ratifies its names.
+  `RelocationTargetNotWritable`, `RelocationResolverNotExecutable` and
+  `EntryVirtualAddressOverflow`.
 - Seven Kani harnesses prove the base-alignment refusal, the rebased address, segment range, signed
   addend and table end, the table's file range, and the eight-byte relocation target test.
 - `README.md` says which parse refuses a shared object or a position-independent file without

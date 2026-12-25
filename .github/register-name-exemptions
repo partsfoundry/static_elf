@@ -1,1 +1,0 @@
-src/relocation.rs resolver_address the architect ruled the spelling resolver_address() for an IRELATIVE entry's resolver; the register-name check refuses it, and the one entry covers the field and the method

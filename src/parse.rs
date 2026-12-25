@@ -281,8 +281,8 @@ impl<'a> Elf<'a> {
     /// startup code and does carry `RELATIVE` entries as soon as it holds a table of function
     /// pointers, so its loader must apply them. A [`Relocation::Relative`] entry says to write its
     /// [`value`](RelativeRelocation::value); a [`Relocation::IndirectRelative`] entry says to call
-    /// its [`resolver_address`](IndirectRelativeRelocation::resolver_address) and write the
-    /// result. The crate applies neither.
+    /// its [`resolver_virtual_address`](IndirectRelativeRelocation::resolver_virtual_address) and
+    /// write the result. The crate applies neither.
     ///
     /// It exists on `aarch64`, `riscv64` and `x86_64`, like [`parse`](Self::parse).
     ///
@@ -292,7 +292,7 @@ impl<'a> Elf<'a> {
     /// [`NeedsRelocation`](Error::NeedsRelocation), [`NeedsDynamicLinking`](Error::NeedsDynamicLinking)
     /// and [`SegmentNotCongruent`](Error::SegmentNotCongruent).
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "parse_pie")]
     #[cfg(any(
         target_arch = "riscv64",
@@ -329,7 +329,7 @@ impl<'a> Elf<'a> {
     ///
     /// The variants [`parse_position_independent`](Self::parse_position_independent) returns.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "parse_pie_for_machine")]
     pub fn parse_position_independent_for_machine(
         bytes: &'a [u8],
@@ -366,7 +366,7 @@ impl<'a> Elf<'a> {
     ///
     /// The variants [`parse_position_independent`](Self::parse_position_independent) returns.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "parse_pie_with")]
     pub fn parse_position_independent_with(
         bytes: &'a [u8],

@@ -64,28 +64,11 @@ const UNSUPPORTED_AARCH64_DYNAMIC_TAGS: [i64; 3] = [
 ];
 
 /// What a relocation carries.
-///
-/// Name: provisional.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum RelocationKind {
-    /// ELF `RELATIVE`. Aliases: `RELATIVE`, `R_X86_64_RELATIVE`, `R_AARCH64_RELATIVE`,
-    /// `R_RISCV_RELATIVE`.
-    ///
-    /// Name: provisional.
-    #[doc(alias = "RELATIVE")]
-    #[doc(alias = "R_X86_64_RELATIVE")]
-    #[doc(alias = "R_AARCH64_RELATIVE")]
-    #[doc(alias = "R_RISCV_RELATIVE")]
+#[derive(PartialEq)]
+enum RelocationKind {
+    /// ELF `RELATIVE`.
     Relative,
-    /// ELF `IRELATIVE`. Aliases: `IRELATIVE`, `R_X86_64_IRELATIVE`, `R_AARCH64_IRELATIVE`,
-    /// `R_RISCV_IRELATIVE`.
-    ///
-    /// Name: provisional.
-    #[doc(alias = "IRELATIVE")]
-    #[doc(alias = "R_X86_64_IRELATIVE")]
-    #[doc(alias = "R_AARCH64_IRELATIVE")]
-    #[doc(alias = "R_RISCV_IRELATIVE")]
+    /// ELF `IRELATIVE`.
     IndirectRelative,
 }
 
@@ -94,38 +77,37 @@ pub enum RelocationKind {
 /// The two arms expose only their own number: a `RELATIVE` entry gives a value to write, an
 /// `IRELATIVE` entry gives a resolver to call. No expression can read one as the other.
 ///
-/// Name: provisional.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Relocation {
     /// A `RELATIVE` entry: write [`RelativeRelocation::value`] at
-    /// [`RelativeRelocation::virtual_address`].
+    /// [`RelativeRelocation::virtual_address`]. Aliases: `RELATIVE`, `R_X86_64_RELATIVE`,
+    /// `R_AARCH64_RELATIVE`, `R_RISCV_RELATIVE`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
+    #[doc(alias = "RELATIVE")]
+    #[doc(alias = "R_X86_64_RELATIVE")]
+    #[doc(alias = "R_AARCH64_RELATIVE")]
+    #[doc(alias = "R_RISCV_RELATIVE")]
     Relative(RelativeRelocation),
-    /// An `IRELATIVE` entry: call [`IndirectRelativeRelocation::resolver_address`] and write the
-    /// result at [`IndirectRelativeRelocation::virtual_address`].
+    /// An `IRELATIVE` entry: call [`IndirectRelativeRelocation::resolver_virtual_address`] and
+    /// write the result at [`IndirectRelativeRelocation::virtual_address`]. Aliases:
+    /// `IRELATIVE`, `R_X86_64_IRELATIVE`, `R_AARCH64_IRELATIVE`, `R_RISCV_IRELATIVE`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
+    #[doc(alias = "IRELATIVE")]
+    #[doc(alias = "R_X86_64_IRELATIVE")]
+    #[doc(alias = "R_AARCH64_IRELATIVE")]
+    #[doc(alias = "R_RISCV_IRELATIVE")]
     IndirectRelative(IndirectRelativeRelocation),
 }
 
 impl Relocation {
-    /// Which kind this relocation is.
-    ///
-    /// Name: provisional.
-    #[must_use]
-    pub fn kind(&self) -> RelocationKind {
-        match *self {
-            Relocation::Relative(_) => RelocationKind::Relative,
-            Relocation::IndirectRelative(_) => RelocationKind::IndirectRelative,
-        }
-    }
-
     /// `base_address + r_offset`: the address the caller writes at, whichever arm this is. The
     /// address might not be a multiple of 8: write through it with `core::ptr::write_unaligned`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "r_offset")]
     #[must_use]
     pub fn virtual_address(&self) -> u64 {
@@ -138,7 +120,7 @@ impl Relocation {
 
 /// A `RELATIVE` relocation. Fields are private.
 ///
-/// Name: provisional.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RelativeRelocation {
     virtual_address: u64,
@@ -151,7 +133,7 @@ impl RelativeRelocation {
     /// The address might not be a multiple of 8: write through it with
     /// `core::ptr::write_unaligned`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "r_offset")]
     #[must_use]
     pub const fn virtual_address(&self) -> u64 {
@@ -161,7 +143,7 @@ impl RelativeRelocation {
     /// `base_address + r_addend`, the number the caller writes. The parse does not check that this
     /// number is a valid address.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "r_addend")]
     #[must_use]
     pub const fn value(&self) -> u64 {
@@ -171,11 +153,11 @@ impl RelativeRelocation {
 
 /// An `IRELATIVE` relocation. Fields are private.
 ///
-/// Name: provisional.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndirectRelativeRelocation {
     virtual_address: u64,
-    resolver_address: u64,
+    resolver_virtual_address: u64,
 }
 
 impl IndirectRelativeRelocation {
@@ -183,7 +165,7 @@ impl IndirectRelativeRelocation {
     /// checked that the eight bytes at `r_offset` lie inside a writable loadable segment. The
     /// address might not be a multiple of 8: write through it with `core::ptr::write_unaligned`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "r_offset")]
     #[must_use]
     pub const fn virtual_address(&self) -> u64 {
@@ -193,11 +175,11 @@ impl IndirectRelativeRelocation {
     /// `base_address + r_addend`, the address of the resolver function to call. The parse checked
     /// that `r_addend` lies inside the file bytes of an executable loadable segment.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[doc(alias = "r_addend")]
     #[must_use]
-    pub const fn resolver_address(&self) -> u64 {
-        self.resolver_address
+    pub const fn resolver_virtual_address(&self) -> u64 {
+        self.resolver_virtual_address
     }
 }
 
@@ -209,7 +191,7 @@ impl IndirectRelativeRelocation {
 /// Apply every `Relative` entry before calling any resolver: the file order does not promise
 /// that.
 ///
-/// Name: provisional.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Clone)]
 #[must_use = "iterators do nothing unless used"]
 pub struct Relocations<'a> {
@@ -284,7 +266,7 @@ fn decode_relocation(
         RelocationKind::IndirectRelative => {
             Some(Relocation::IndirectRelative(IndirectRelativeRelocation {
                 virtual_address,
-                resolver_address: number,
+                resolver_virtual_address: number,
             }))
         }
     }
@@ -510,7 +492,7 @@ fn relocation_table(
         });
     }
     let table_end = relocation_table_end(table_virtual_address, size_value).ok_or(
-        Error::RelocationTableOffsetOverflow {
+        Error::RelocationTableVirtualAddressOverflow {
             offset: table_entry_offset,
         },
     )?;
@@ -603,7 +585,7 @@ fn validate_relocation_entries(
                 )
         });
         if !target_ok {
-            return Err(Error::RelocationTargetOutOfBounds { offset });
+            return Err(Error::RelocationTargetNotWritable { offset });
         }
         if relocation_kind == RelocationKind::IndirectRelative {
             let resolver = u64::try_from(addend).ok();
@@ -622,7 +604,7 @@ fn validate_relocation_entries(
 }
 
 /// The machine's relocation type for `kind`, or `None` when the crate does not read it.
-pub(crate) fn relocation_kind(machine: u16, kind: u32) -> Option<RelocationKind> {
+fn relocation_kind(machine: u16, kind: u32) -> Option<RelocationKind> {
     match (machine, kind) {
         (MACHINE_X86_64, 8) | (MACHINE_AARCH64, 1027) | (MACHINE_RISCV64, 3) => {
             Some(RelocationKind::Relative)
@@ -749,9 +731,9 @@ impl<'a> Elf<'a> {
     /// A [`Relocation::Relative`] entry says to write its [`value`](RelativeRelocation::value) at
     /// its [`virtual_address`](RelativeRelocation::virtual_address); a
     /// [`Relocation::IndirectRelative`] entry says to call its
-    /// [`resolver_address`](IndirectRelativeRelocation::resolver_address) and write the result
-    /// there. The crate applies neither: it does not call an `IRELATIVE` resolver or apply any
-    /// relocation. Who relocates depends on the file: `gcc -static-pie` and Rust for
+    /// [`resolver_virtual_address`](IndirectRelativeRelocation::resolver_virtual_address) and
+    /// write the result there. The crate applies neither: it does not call an `IRELATIVE` resolver
+    /// or apply any relocation. Who relocates depends on the file: `gcc -static-pie` and Rust for
     /// `x86_64-unknown-linux-musl` (or `x86_64-unknown-linux-gnu` with `crt-static`) carry their
     /// own startup code and a loader leaves the entries alone, while Rust's
     /// `x86_64-unknown-none` output leaves them to the loader.
@@ -766,7 +748,7 @@ impl<'a> Elf<'a> {
     /// `DT_FLAGS_1` repeats, its last value counts; every `DT_RELAENT` and `DT_PLTREL` must hold the
     /// supported value.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     pub fn relocations(&self) -> Relocations<'a> {
         self.relocation_tables.iterator(self.bytes)
     }

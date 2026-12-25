@@ -206,7 +206,7 @@ fn check(bytes: &[u8], expected_relative_at_least: usize, expected_indirect: boo
                 assert_eq!(*kind, R_X86_64_IRELATIVE);
                 assert_eq!(entry.virtual_address(), BASE + r_offset);
                 assert_eq!(
-                    entry.resolver_address(),
+                    entry.resolver_virtual_address(),
                     BASE.checked_add_signed(*addend).unwrap()
                 );
                 indirect += 1;

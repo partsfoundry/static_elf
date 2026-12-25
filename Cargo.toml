@@ -1,6 +1,6 @@
 [package]
 name = "static_elf"
-version = "0.1.0"
+version = "0.1.1-pre.1"
 edition = "2024"
 # Raising the minimum is a breaking change for every user below it. The weekly `msrv` job reads
 # this value and builds and tests with it.
