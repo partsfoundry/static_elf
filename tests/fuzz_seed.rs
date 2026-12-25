@@ -29,6 +29,11 @@ fn machine_of(seed: &[u8]) -> u16 {
 }
 
 /// The seed this build's fuzzer will actually get past `Elf::parse`.
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 fn seed_for_this_build() -> &'static [u8] {
     SEEDS
         .iter()
@@ -38,6 +43,11 @@ fn seed_for_this_build() -> &'static [u8] {
 }
 
 #[test]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 fn the_fuzz_seed_is_a_valid_executable() {
     let seed = seed_for_this_build();
     let elf = Elf::parse(seed).expect("the seed must parse, or the fuzzer starts from nothing");

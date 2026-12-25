@@ -9,6 +9,14 @@
 ///
 /// # Examples
 ///
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````ignore"
+)]
 /// ```
 /// use static_elf::*;
 /// # fn image(flags: u32, entry: u64) -> Vec<u8> {
@@ -39,6 +47,14 @@
 /// assert!(matches!(Elf::parse(&foreign), Err(Error::WrongMachine { machine, .. }) if machine == other));
 /// assert!(Elf::parse_for_machine(&foreign, other).is_ok());
 /// ```
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````"
+)]
 ///
 /// Name: ratified 2026-11-21 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

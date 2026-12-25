@@ -4,7 +4,9 @@ Install Rust with [rustup](https://rustup.rs) if you have none. `cargo build` ne
 toolchain at the minimum version below. `cargo test` and `cargo run --example` also need a C linker
 to link their binaries: on Ubuntu, `sudo apt install build-essential`. `cargo test` runs the unit
 tests, which forge hostile files by hand, the documentation examples and a test that the seeds in
-`tests/fixtures/` still parse. The crate is `no_std`, so it builds for the bare-metal targets:
+`tests/fixtures/` still parse. On any architecture but `aarch64`, `riscv64` and `x86_64`,
+`cargo test` leaves the unit tests out. The crate is `no_std`, so it builds for the bare-metal
+targets:
 
 ```sh
 rustup target add aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none

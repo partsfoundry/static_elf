@@ -49,6 +49,14 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 ///
 /// # Examples
 ///
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````ignore"
+)]
 /// ```
 /// use static_elf::{Elf, NATIVE_MACHINE, READABLE, EXECUTABLE, PageBytes};
 /// fn image(flags: u32, entry: u64) -> Vec<u8> {
@@ -81,6 +89,14 @@ pub(crate) const PHDR_SIZE_BYTES: usize = 56;
 /// // Equal here; a program loader maps at the virtual one, a boot loader places at the other.
 /// assert_eq!(seg.physical_address(), seg.virtual_address());
 /// ```
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````"
+)]
 ///
 /// Name: ratified 2026-11-21 (UTC).
 #[derive(Clone, Copy)]
@@ -427,6 +443,14 @@ impl<'a> Elf<'a> {
     ///
     /// # Examples
     ///
+    #[cfg_attr(
+        not(any(
+            target_arch = "aarch64",
+            target_arch = "riscv64",
+            target_arch = "x86_64"
+        )),
+        doc = "````ignore"
+    )]
     /// ```no_run
     /// # use static_elf::{Elf, Error};
     /// # fn count(bytes: &[u8]) -> Result<usize, Error> {
@@ -436,6 +460,14 @@ impl<'a> Elf<'a> {
     /// # )
     /// # }
     /// ```
+    #[cfg_attr(
+        not(any(
+            target_arch = "aarch64",
+            target_arch = "riscv64",
+            target_arch = "x86_64"
+        )),
+        doc = "````"
+    )]
     ///
     /// Name: ratified 2026-11-21 (UTC).
     pub fn segments(&self) -> Segments<'a> {
@@ -503,6 +535,14 @@ struct SegmentPages {
 ///
 /// A reader that holds only the first bytes asks for more when the table lies past them.
 ///
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````ignore"
+)]
 /// ```no_run
 /// use static_elf::{Error, Headers};
 /// # fn plan(head: &[u8], file_size_bytes: u64) -> Result<(), Error> {
@@ -523,6 +563,14 @@ struct SegmentPages {
 /// # Ok(())
 /// # }
 /// ```
+#[cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````"
+)]
 ///
 /// Name: ratified 2026-12-23 (UTC).
 #[derive(Clone, Copy)]

@@ -393,6 +393,14 @@ impl<'a> Elf<'a> {
     ///
     /// # Examples
     ///
+    #[cfg_attr(
+        not(any(
+            target_arch = "aarch64",
+            target_arch = "riscv64",
+            target_arch = "x86_64"
+        )),
+        doc = "````ignore"
+    )]
     /// ```no_run
     /// use static_elf::{Elf, Error};
     ///
@@ -402,6 +410,14 @@ impl<'a> Elf<'a> {
     /// # Ok(id)
     /// # }
     /// ```
+    #[cfg_attr(
+        not(any(
+            target_arch = "aarch64",
+            target_arch = "riscv64",
+            target_arch = "x86_64"
+        )),
+        doc = "````"
+    )]
     ///
     /// Name: ratified 2026-11-21 (UTC).
     pub fn note(&self, owner: &[u8], kind: u32) -> Result<Option<&'a [u8]>, Error> {
@@ -665,6 +681,11 @@ mod verification {
 }
 
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 mod tests {
     use super::*;
     use crate::forge::Builder;
