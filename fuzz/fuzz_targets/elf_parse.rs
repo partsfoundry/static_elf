@@ -37,7 +37,6 @@ fuzz_target!(|data: &[u8]| {
     const POSITION_INDEPENDENT_BASE: u64 = 0x4000_0000;
     if let Ok(elf) = Elf::parse_position_independent(data, POSITION_INDEPENDENT_BASE) {
         for relocation in elf.relocations() {
-            let _ = relocation.kind();
             let _ = relocation.virtual_address();
         }
     }

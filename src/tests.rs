@@ -847,7 +847,7 @@ fn every_refusal_prints_a_distinct_sentence() {
             size_bytes: 25,
             offset,
         },
-        Error::RelocationTableOffsetOverflow { offset },
+        Error::RelocationTableVirtualAddressOverflow { offset },
         Error::RelocationTableOutOfBounds { offset },
         Error::UnsupportedRelocation { kind: 0, offset },
         Error::RelocationWithSymbol {
@@ -855,7 +855,7 @@ fn every_refusal_prints_a_distinct_sentence() {
             symbol_index: 3,
         },
         Error::RelocationVirtualAddressOverflow { offset },
-        Error::RelocationTargetOutOfBounds { offset },
+        Error::RelocationTargetNotWritable { offset },
         Error::RelocationResolverNotExecutable { offset },
         Error::EntryVirtualAddressOverflow,
     ];

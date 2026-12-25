@@ -362,66 +362,66 @@ pub enum Error {
     /// position-independent parses accept `ET_DYN` only, and [`Elf::parse`](crate::Elf::parse)
     /// keeps refusing `ET_DYN`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     NotPositionIndependent,
     /// `base_address` is not a multiple of the alignment the parse found first: the page size it
     /// was given, or, when the base is page-aligned, the largest `p_align` of a loadable segment
     /// above 1. A loadable segment's `p_align` of 0 or 1 asks for no alignment.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     MisalignedBaseAddress {
         /// The base address the caller named.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         base_address: u64,
         /// The alignment the base did not meet: the page size, or a loadable segment's `p_align`.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         alignment: u64,
     },
     /// A `PT_LOAD` whose `p_align` is above 1 and is not a power of two. Only the
     /// position-independent parses check it.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     BadSegmentAlignment {
         /// The program header that names the segment, counted from 0.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         index: usize,
         /// Where that program header starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `DT_NEEDED` entry: the file names a shared library it needs, which a static program does
     /// not.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     NeedsLibrary {
         /// The dynamic entry's index in the dynamic section, counted from 0.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         index: usize,
         /// Where that dynamic entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A second `PT_DYNAMIC` program header. A file carries one dynamic section.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     DuplicateDynamicSegment {
         /// The program header that names the second dynamic section, counted from 0.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         index: usize,
         /// Where that program header starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `PT_DYNAMIC` program header in a position-independent file whose `DT_FLAGS_1` entry is
@@ -444,176 +444,176 @@ pub enum Error {
     /// A `PT_DYNAMIC` program header whose `p_filesz` is not a multiple of the 16-byte dynamic
     /// entry, so its bytes do not hold whole entries.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     BadDynamicSegmentSize {
         /// The program header that names the dynamic section, counted from 0.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         index: usize,
         /// Where that program header starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `PT_DYNAMIC` program header whose entries hold no `DT_NULL`, so the section has no end.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     UnterminatedDynamicSegment {
         /// The program header that names the dynamic section, counted from 0.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         index: usize,
         /// Where that program header starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A dynamic entry whose tag names a relocation table in a format the crate does not read.
     /// Ignoring it would hide relocations behind an empty list.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     UnsupportedDynamicEntry {
         /// The entry's tag.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         tag: i64,
         /// Where the entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `DT_PLTREL` entry whose value is not `DT_RELA` (7), so the procedure-linkage table is not
     /// in the `Elf64_Rela` format the crate reads.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     UnsupportedRelocationFormat {
         /// The value the entry names.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         value: u64,
         /// Where the `DT_PLTREL` entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `DT_RELAENT` entry whose value is not 24, the size of an `Elf64_Rela` entry.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     BadRelocationEntrySize {
         /// The value the entry names.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         entry_size_bytes: u64,
         /// Where the `DT_RELAENT` entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A `DT_RELASZ` or `DT_PLTRELSZ` value that is not a multiple of the 24-byte relocation
     /// entry, so the table does not hold whole entries.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     BadRelocationTableSize {
         /// The size the entry names.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         size_bytes: u64,
         /// Where the entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// The address plus the size of the `DT_RELA` or `DT_JMPREL` table overflows a `u64`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
-    RelocationTableOffsetOverflow {
+    RelocationTableVirtualAddressOverflow {
         /// Where the table's address entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// The `DT_RELA` or `DT_JMPREL` table does not lie wholly inside the file bytes of one
     /// `PT_LOAD` segment, or one of its address and size entries has no matching partner.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     RelocationTableOutOfBounds {
         /// Where the dynamic entry that named the table starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A relocation entry whose type is neither the machine's `RELATIVE` nor its `IRELATIVE`.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     UnsupportedRelocation {
         /// The 32-bit relocation type from `r_info`.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         kind: u32,
         /// Where the relocation entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// A relocation entry of either supported kind whose symbol index is not 0.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     RelocationWithSymbol {
         /// Where the relocation entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
         /// The symbol index from the upper 32 bits of `r_info`.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         symbol_index: u32,
     },
     /// `base_address + r_offset` or `base_address + r_addend` does not fit a `u64`. A signed
     /// addend below 0 that takes the sum below 0 refuses here too.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     RelocationVirtualAddressOverflow {
         /// Where the relocation entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// The eight bytes at `r_offset` do not lie inside the memory range of one writable `PT_LOAD`
     /// segment.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
-    RelocationTargetOutOfBounds {
+    RelocationTargetNotWritable {
         /// Where the relocation entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// An `IRELATIVE` entry whose `r_addend` does not lie inside the file bytes of one executable
     /// `PT_LOAD` segment.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     #[non_exhaustive]
     RelocationResolverNotExecutable {
         /// Where the relocation entry starts in the file.
         ///
-        /// Name: provisional.
+        /// Name: ratified 2026-12-25 (UTC).
         offset: usize,
     },
     /// `base_address + e_entry` overflows.
     ///
-    /// Name: provisional.
+    /// Name: ratified 2026-12-25 (UTC).
     EntryVirtualAddressOverflow,
 }
 
@@ -780,7 +780,7 @@ impl Error {
                 f,
                 "a dynamic entry at byte {offset}: a relocation table of {size_bytes} bytes is not a whole number of entries"
             ),
-            Error::RelocationTableOffsetOverflow { offset } => write!(
+            Error::RelocationTableVirtualAddressOverflow { offset } => write!(
                 f,
                 "a dynamic entry at byte {offset}: the relocation table's address and size overflow"
             ),
@@ -803,7 +803,7 @@ impl Error {
                 f,
                 "a relocation at byte {offset}: the base address plus its offset or addend overflows"
             ),
-            Error::RelocationTargetOutOfBounds { offset } => write!(
+            Error::RelocationTargetNotWritable { offset } => write!(
                 f,
                 "a relocation at byte {offset}: its eight bytes do not lie in a writable segment"
             ),

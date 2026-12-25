@@ -78,9 +78,9 @@ fn map_position_independent(
         }
         for relocation in elf.relocations() {
             if let Relocation::IndirectRelative(entry) = relocation {
-                // Call `entry.resolver_address()` and write the result at
+                // Call `entry.resolver_virtual_address()` and write the result at
                 // `entry.virtual_address()`.
-                let _ = (entry.resolver_address(), entry.virtual_address());
+                let _ = (entry.resolver_virtual_address(), entry.virtual_address());
             }
         }
     }
@@ -89,9 +89,10 @@ fn map_position_independent(
 ```
 
 The entries mean one of two things: a `Relocation::Relative` says to write its `value()` at its
-`virtual_address()`, and a `Relocation::IndirectRelative` says to call its `resolver_address()` and
-write the result at its `virtual_address()`. The crate applies neither. Apply every `Relative`
-entry before any resolver: file order does not promise it. The output of
+`virtual_address()`, and a `Relocation::IndirectRelative` says to call its
+`resolver_virtual_address()` and write the result at its `virtual_address()`. The crate applies
+neither. Apply every `Relative` entry before any resolver: file order does not promise it. The
+output of
 `gcc -static-pie` and of Rust for `x86_64-unknown-linux-musl` (and `x86_64-unknown-linux-gnu` with
 `crt-static`) carries its own startup relocation code. Linux loads those files without applying any
 relocation, and a loader leaves their entries alone; in particular it does not call an `IRELATIVE`
@@ -272,7 +273,7 @@ target or `IRELATIVE` resolver outside its segment. No setting turns off a refus
 | `MisalignedBaseAddress`, `BadSegmentAlignment` | A base that does not meet a page or a segment's `p_align`, or a `p_align` that is not a power of two, would place a segment off its alignment. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` program header names a dynamic linker, which needs to run first. `NeedsDynamicLinking` is the `ET_EXEC` parses' refusal of one `PT_DYNAMIC` header; the position-independent parses accept one and read it. |
 | `MissingPositionIndependentFlag` | A position-independent file with a `PT_DYNAMIC` header must carry `DF_1_PIE` in `DT_FLAGS_1`. A file without `PT_DYNAMIC` is accepted, because it has nowhere to carry the flag. |
-| `NeedsLibrary`, `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`, `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`, `BadRelocationTableSize`, `RelocationTableOutOfBounds`, `RelocationTableOffsetOverflow`, `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`, `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable`, `EntryVirtualAddressOverflow` | A static program needs no library, one dynamic section and whole entries. A relocation table in a format the crate does not read would hide relocations behind an empty list; a symbol-bearing or overflowing entry, a target outside a writable segment or a resolver outside an executable one would write or call the wrong thing. |
+| `NeedsLibrary`, `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`, `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`, `BadRelocationTableSize`, `RelocationTableOutOfBounds`, `RelocationTableVirtualAddressOverflow`, `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`, `RelocationTargetNotWritable`, `RelocationResolverNotExecutable`, `EntryVirtualAddressOverflow` | A static program needs no library, one dynamic section and whole entries. A relocation table in a format the crate does not read would hide relocations behind an empty list; a symbol-bearing or overflowing entry, a target outside a writable segment or a resolver outside an executable one would write or call the wrong thing. |
 | `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 | `SegmentNotCongruent` | `Headers::parse` only: a `PT_LOAD` whose `p_offset` and `p_vaddr` differ modulo the page size cannot be placed a page at a time. The System V ABI requires them equal. |
 
