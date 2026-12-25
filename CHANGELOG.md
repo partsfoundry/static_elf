@@ -17,8 +17,13 @@ sentence beside it.
 - The parse refuses a base that is not a multiple of the page size and of the largest loadable
   `p_align` above 1 (`MisalignedBaseAddress`), and a loadable `p_align` above 1 that is not a power
   of two (`BadSegmentAlignment`).
+- A position-independent file with a `PT_DYNAMIC` program header is refused unless its
+  `DT_FLAGS_1` entry sets `DF_1_PIE`, as `MissingPositionIndependentFlag`; a file with no
+  `PT_DYNAMIC` header stays accepted. The flag is the linker's mark, not proof that the file is a
+  program and not a security check.
 - New refusals for the position-independent parse: `NotPositionIndependent`, `NeedsLibrary`,
-  `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`,
+  `DuplicateDynamicSegment`, `MissingPositionIndependentFlag`, `BadDynamicSegmentSize`,
+  `UnterminatedDynamicSegment`,
   `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`,
   `BadRelocationTableSize`, `RelocationTableOffsetOverflow`, `RelocationTableOutOfBounds`,
   `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`,
@@ -27,7 +32,8 @@ sentence beside it.
   0.2.0 ratifies its names.
 - Seven Kani harnesses prove the base-alignment refusal, the rebased address, segment range, signed
   addend and table end, the table's file range, and the eight-byte relocation target test.
-- `README.md` says which parse refuses a shared object and who relocates each toolchain's output.
+- `README.md` says which parse refuses a shared object or a position-independent file without
+  `DF_1_PIE`, and who relocates each toolchain's output.
 
 ## 0.1.0
 

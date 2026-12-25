@@ -17,10 +17,10 @@ time. It is `no_std`, needs no allocator and has no dependencies.
 It does not relocate, link or run anything. `Elf::parse` refuses a position-independent executable
 and a shared object; every parse refuses a dynamically linked program: a `PT_INTERP` header, or an
 `ET_EXEC` with a `PT_DYNAMIC` one, such as `gcc -no-pie` without `-static`. The
-position-independent entry points accept a static `ET_DYN`, a shared object included when its
-`e_entry` lies in an executable segment, since `e_type` is the same; the caller must know the file
-is a program. A reader that must accept every well-formed ELF file
-wants a general reader such as `object` or `goblin`.
+position-independent entry points accept a static `ET_DYN` with no `PT_DYNAMIC`, or whose
+`DT_FLAGS_1` sets `DF_1_PIE`; a shared object is refused. The caller must know the file is a
+program. A reader that must accept every well-formed ELF file wants a general reader such as
+`object` or `goblin`.
 
 ## EXAMPLES
 
@@ -43,7 +43,7 @@ fn entry(bytes: &[u8]) -> Result<u64, Error> {
 }
 ```
 
-The same loop at a base address, plus relocations (needs 0.2.0, unreleased), which only the caller knows whether to apply:
+The same loop at a base address, plus relocations, which only the caller knows whether to apply:
 
 ```rust
 use static_elf::{Elf, Error, PageBytes, Relocation};
@@ -255,12 +255,9 @@ The position-independent parses refuse `ET_EXEC` (`NotPositionIndependent`) and 
 not meet the page size or the largest `p_align` above 1 (`MisalignedBaseAddress`); a `p_align` above
 1 that is not a power of two earns `BadSegmentAlignment`.
 
-They read the dynamic section and refuse what they cannot apply safely. That covers a needed
-library, a duplicate or malformed dynamic section, an unread relocation format or table, a
-symbol-bearing or overflowing relocation, and a target or `IRELATIVE` resolver outside its
-segment. The table names each refusal.
-The refusals in the table cover well-formed ELF and a malformed dynamic section or relocation table.
-They are this loader's policy, with no setting to turn one off.
+They read the dynamic section and refuse a needed library, a duplicate or malformed dynamic
+section, an unread relocation format or table, a symbol-bearing or overflowing relocation, or a
+target or `IRELATIVE` resolver outside its segment. No setting turns off a refusal in the table.
 
 | refusal | why |
 |---|---|
@@ -273,6 +270,7 @@ They are this loader's policy, with no setting to turn one off.
 | `NotPositionIndependent` | The position-independent parses place an `ET_DYN` at a base; an `ET_EXEC` already chose its addresses. |
 | `MisalignedBaseAddress`, `BadSegmentAlignment` | A base that does not meet a page or a segment's `p_align`, or a `p_align` that is not a power of two, would place a segment off its alignment. |
 | `NeedsInterpreter`, `NeedsDynamicLinking` | A `PT_INTERP` program header names a dynamic linker, which needs to run first. `NeedsDynamicLinking` is the `ET_EXEC` parses' refusal of one `PT_DYNAMIC` header; the position-independent parses accept one and read it. |
+| `MissingPositionIndependentFlag` | A position-independent file with a `PT_DYNAMIC` header must carry `DF_1_PIE` in `DT_FLAGS_1`. A file without `PT_DYNAMIC` is accepted, because it has nowhere to carry the flag. |
 | `NeedsLibrary`, `DuplicateDynamicSegment`, `BadDynamicSegmentSize`, `UnterminatedDynamicSegment`, `UnsupportedDynamicEntry`, `UnsupportedRelocationFormat`, `BadRelocationEntrySize`, `BadRelocationTableSize`, `RelocationTableOutOfBounds`, `RelocationTableOffsetOverflow`, `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`, `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable`, `EntryVirtualAddressOverflow` | A static program needs no library, one dynamic section and whole entries. A relocation table in a format the crate does not read would hide relocations behind an empty list; a symbol-bearing or overflowing entry, a target outside a writable segment or a resolver outside an executable one would write or call the wrong thing. |
 | `MemorySizeZero` | A `PT_LOAD` whose `p_memsz` is 0 maps nothing. OpenBSD refuses the same header. |
 | `SegmentNotCongruent` | `Headers::parse` only: a `PT_LOAD` whose `p_offset` and `p_vaddr` differ modulo the page size cannot be placed a page at a time. The System V ABI requires them equal. |
@@ -281,7 +279,7 @@ They are this loader's policy, with no setting to turn one off.
 
 ## What it does not check
 
-Except as noted, the parse reads none. For a loader that copies file bytes into fresh pages, none matters.
+The parse reads these only where noted. For a loader that copies file bytes into fresh pages, none matters.
 
 - `EI_OSABI` and `EI_ABIVERSION`: the operating system the file targets.
 - `e_flags`, which on RISC-V carries the floating-point calling convention and whether the code
@@ -337,9 +335,11 @@ The build, test, proof and minimum-Rust-version commands are in
   those also passed `Headers::parse_with`, which refused the rest as `SegmentNotCongruent`. A file
   with one `PT_LOAD` can pass at all three sizes. Only `Headers` checks that offsets and addresses
   agree modulo the page size. Files linked with `-z max-page-size=65536` passed at all three sizes.
-- A self-contained shared object whose `e_entry` lies in an executable segment is accepted by the
-  position-independent parses, because `e_type` is `ET_DYN` for both a program and a shared object.
-  The caller must know that the file is a program.
+- A position-independent file with a `PT_DYNAMIC` header is refused unless `DT_FLAGS_1` sets
+  `DF_1_PIE`. The flag is the linker's mark, not proof that the file is a program, and not a
+  security check. The parse refuses files that can run: files from `LLVM lld` before 11, `GNU ld`
+  before 2.26 and `GNU gold` before 2.35, and a program linked with `-shared` and an entry
+  point. The caller must know it is a program.
 - A C++ program built with `g++ -static-pie` can hold an `R_X86_64_NONE` relocation entry, which
   asks for nothing; the parse refuses it as `UnsupportedRelocation` rather than passing it over.
 - The API may still change before 1.0.
