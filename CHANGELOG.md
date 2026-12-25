@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.1-pre.1
 
 - `Elf::parse_position_independent`, `Elf::parse_position_independent_for_machine` and
   `Elf::parse_position_independent_with` accept a static position-independent executable (`ET_DYN`)
@@ -28,8 +28,8 @@ sentence beside it.
   `BadRelocationTableSize`, `RelocationTableOffsetOverflow`, `RelocationTableOutOfBounds`,
   `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`,
   `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable` and
-  `EntryVirtualAddressOverflow`. Every new public name this release adds is provisional until
-  0.2.0 ratifies its names.
+  `EntryVirtualAddressOverflow`. Every new public name here except
+  `MissingPositionIndependentFlag` is provisional: 0.1.1 can still rename it.
 - Seven Kani harnesses prove the base-alignment refusal, the rebased address, segment range, signed
   addend and table end, the table's file range, and the eight-byte relocation target test.
 - `README.md` says which parse refuses a shared object or a position-independent file without
