@@ -43,7 +43,8 @@ fn entry(bytes: &[u8]) -> Result<u64, Error> {
 }
 ```
 
-The same loop at a base address, plus relocations, which only the caller knows whether to apply:
+The same loop at a base address (needs 0.1.1), plus relocations, which only the caller knows
+whether to apply:
 
 ```rust
 use static_elf::{Elf, Error, PageBytes, Relocation};

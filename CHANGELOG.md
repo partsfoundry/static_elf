@@ -29,7 +29,7 @@ sentence beside it.
   `UnsupportedRelocation`, `RelocationWithSymbol`, `RelocationVirtualAddressOverflow`,
   `RelocationTargetOutOfBounds`, `RelocationResolverNotExecutable` and
   `EntryVirtualAddressOverflow`. Every new public name here except
-  `MissingPositionIndependentFlag` is provisional: 0.1.1 can still rename it.
+  `MissingPositionIndependentFlag` is provisional: 0.1.1 can still rename or remove it.
 - Seven Kani harnesses prove the base-alignment refusal, the rebased address, segment range, signed
   addend and table end, the table's file range, and the eight-byte relocation target test.
 - `README.md` says which parse refuses a shared object or a position-independent file without
