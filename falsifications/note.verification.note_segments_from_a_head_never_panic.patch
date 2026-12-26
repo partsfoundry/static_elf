@@ -12,7 +12,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..ea15c0a 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -888,9 +888,6 @@
+@@ -1422,9 +1422,6 @@
      let end = phoff
          .checked_add(phnum * phentsize)
          .ok_or(Error::ProgramHeadersOffsetOverflow)?;

@@ -11,7 +11,7 @@ Region: 1 src/note.rs note_at sha256:23a207db4fb9e32872e9294f1b74d8c2f4e9c5a2cc3
 diff --git a/src/note.rs b/src/note.rs
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -405,9 +405,6 @@
+@@ -443,9 +443,6 @@
      if at >= segment.len() {
          return Ok(None);
      }

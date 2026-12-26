@@ -11,7 +11,7 @@ diff --git a/src/note.rs b/src/note.rs
 index 2b513ca..c0a2fce 100644
 --- a/src/note.rs
 +++ b/src/note.rs
-@@ -225,9 +225,6 @@
+@@ -239,9 +239,6 @@
          .checked_add(descsz as usize)
          .ok_or(out_of_bounds)?;
      let next = align_up(desc_end, align).ok_or(out_of_bounds)?;

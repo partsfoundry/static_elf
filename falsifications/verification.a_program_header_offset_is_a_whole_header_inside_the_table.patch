@@ -14,7 +14,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..4ed6315 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -912,7 +912,7 @@
+@@ -1446,7 +1446,7 @@
      table_end: usize,
  ) -> Option<usize> {
      let off = i.checked_mul(phentsize)?.checked_add(phoff)?;

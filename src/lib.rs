@@ -17,6 +17,14 @@
 //!
 //! Every check has run when `parse` returns, so the loop below maps what it is given.
 //!
+#![cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````ignore"
+)]
 //! ```no_run
 //! use static_elf::{Elf, Error, PageBytes};
 //!
@@ -34,6 +42,14 @@
 //! # )
 //! # }
 //! ```
+#![cfg_attr(
+    not(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "x86_64"
+    )),
+    doc = "````"
+)]
 //!
 //! Name: ratified 2026-11-14 (UTC).
 
@@ -56,12 +72,32 @@ pub use note::{Note, NoteSearch, NoteSegment, NoteSegments, Notes};
 mod verification;
 
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 mod forge;
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 mod headers_tests;
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 mod position_independent_tests;
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 mod tests;
 
 mod error;
@@ -94,5 +130,10 @@ use segment::*;
 pub use segment::{EXECUTABLE, PageBytes, READABLE, Segment, WRITABLE};
 
 #[cfg(doctest)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;

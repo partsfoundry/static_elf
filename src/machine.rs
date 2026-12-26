@@ -59,9 +59,16 @@ pub const NATIVE_MACHINE: u16 = EXPECTED_MACHINE;
 
 /// Every machine this crate names, the one list the test-only constants below derive from.
 ///
-/// Adding an architecture is one edit here and one arm of `EXPECTED_MACHINE`; forgetting either
-/// fails the test build (see [`FOREIGN_MACHINES`]).
+/// Adding an architecture is one edit here, one arm of `EXPECTED_MACHINE` and its name in each
+/// `cfg` that lists the three architectures. With the `cfg` lists done, forgetting either of the
+/// other two fails the test build there (see [`FOREIGN_MACHINES`]). Without them, the unit tests
+/// are compiled out there and `cargo test` still passes.
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 pub(crate) const KNOWN_MACHINES: [u16; 3] = [MACHINE_AARCH64, MACHINE_RISCV64, MACHINE_X86_64];
 
 /// The machines this crate names that this build does not accept: [`KNOWN_MACHINES`] minus
@@ -71,9 +78,19 @@ pub(crate) const KNOWN_MACHINES: [u16; 3] = [MACHINE_AARCH64, MACHINE_RISCV64, M
 /// fail the build when `EXPECTED_MACHINE` is missing from `KNOWN_MACHINES`; a known machine with no
 /// `EXPECTED_MACHINE` arm compiles on purpose.
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 pub(crate) const FOREIGN_MACHINES: [u16; KNOWN_MACHINES.len() - 1] = foreign_machines();
 
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 pub(crate) const fn foreign_machines() -> [u16; KNOWN_MACHINES.len() - 1] {
     let mut out = [0u16; KNOWN_MACHINES.len() - 1];
     let mut read = 0;
@@ -101,8 +118,13 @@ pub(crate) const fn foreign_machines() -> [u16; KNOWN_MACHINES.len() - 1] {
 /// A machine number none of [`KNOWN_MACHINES`] is, checked at compile time.
 ///
 /// Returns `machine` after asserting it is none of them, so a `const` naming a machine that joins
-/// the list fails the build on every host.
+/// the list fails the test build on each architecture the crate names.
 #[cfg(test)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "riscv64",
+    target_arch = "x86_64"
+))]
 pub(crate) const fn unknown_machine(machine: u16) -> u16 {
     let mut i = 0;
     while i < KNOWN_MACHINES.len() {

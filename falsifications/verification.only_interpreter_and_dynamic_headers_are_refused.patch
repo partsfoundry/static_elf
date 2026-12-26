@@ -13,7 +13,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..1d36ebe 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -970,7 +970,7 @@
+@@ -1504,7 +1504,7 @@
  pub(crate) fn dynamic_linking_refusal(p_type: u32, index: usize, offset: usize) -> Option<Error> {
      match p_type {
          PT_INTERP => Some(Error::NeedsInterpreter { index, offset }),

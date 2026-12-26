@@ -13,7 +13,7 @@ diff --git a/src/parse.rs b/src/parse.rs
 index 962d21d..d24e83f 100644
 --- a/src/parse.rs
 +++ b/src/parse.rs
-@@ -941,7 +941,7 @@
+@@ -1475,7 +1475,7 @@
  
      // A segment of no memory maps nothing. After the check above, `filesz` is 0 here too, so the
      // one refusal covers the header OpenBSD refuses.
