@@ -27,14 +27,13 @@ fuzz_target!(|data: &[u8]| {
         let mut search = static_elf::NoteSearch::new(NOTE_OWNER, NOTE_TYPE);
         for seg in segs {
             let Ok(r) = seg.range(data.len()) else { break };
-            if search.segment(&data[r.clone()], seg.alignment()).is_err() {
-                break;
+            if let Ok(notes) = seg.notes(&data[r.clone()]) {
+                for note in notes {
+                    let _ = (note.owner(), note.kind(), note.descriptor());
+                }
             }
-            let Ok(notes) = seg.notes(&data[r]) else {
+            if search.segment(&data[r], seg.alignment()).is_err() {
                 break;
-            };
-            for note in notes {
-                let _ = (note.owner(), note.kind(), note.descriptor());
             }
         }
     }
