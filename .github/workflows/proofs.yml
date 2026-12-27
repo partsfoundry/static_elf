@@ -22,7 +22,7 @@ jobs:
   # Kani, the falsification replay and, for a crate that depends on loom, its loom models. A crate
   # whose models need a preemption bound passes `loom-max-preemptions: <n>` under `with:`.
   proofs:
-    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@17ebcb54a2e5753b2d88722a54f73d792afe1f85 # v35
+    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@f57aa19f78f243430f8034b437e03f6fffe7d1af # v39
     with:
       # A record applies at the line it names. A hunk that only applies at an offset, as the ten
       # records of #26 did after #23 rewrapped the sources below them, is a record that lies about
